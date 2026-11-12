@@ -142,7 +142,7 @@ defineExpose({hit,close})
   <Transition name="station-zone">
    <div v-if="!opened&&(collecting||entries.length)" ref="card" class="station-drop-zone" :class="{'station-drop-active':collecting&&dragPreview?.area==='station'&&!receivingPanel,'station-drop-idle':!collecting,'station-card-moving':movingCard}" :style="cardStyle" :aria-hidden="collecting?true:undefined">
     <div v-if="collecting" class="station-drop-label"><Box/><span>{{dragPreview?.area==='station'&&!receivingPanel?`松手暂存 ${dragPreview.count} 个项目`:'拖入中转站'}}</span></div>
-    <button v-else class="station-retained-label" :aria-label="`打开文件中转站，${entries.length} 个项目`" aria-haspopup="dialog" :aria-expanded="opened" @pointerdown="startCardMove" @pointermove="moveCard" @pointerup="finishCardMove" @pointercancel="finishCardMove" @lostpointercapture="finishCardMove" @click="openCard">
+    <button v-else class="station-retained-label" :aria-label="`打开文件中转站，${entries.length} 个项目`" title="拖动调整位置，单击展开" aria-haspopup="dialog" :aria-expanded="opened" @pointerdown="startCardMove" @pointermove="moveCard" @pointerup="finishCardMove" @pointercancel="finishCardMove" @lostpointercapture="finishCardMove" @click="openCard">
      <span class="station-card-icon" aria-hidden="true"><Box/></span>
      <span class="station-card-copy"><span class="station-card-title">文件中转站</span><span class="station-card-count">{{entries.length}} 个项目</span></span>
     </button>
@@ -174,11 +174,11 @@ defineExpose({hit,close})
 
 <style scoped>
 .station-trigger{gap:5px;min-width:24px;min-height:24px;transition:background .3s ease,color .3s ease}.station-trigger>svg{width:16px;height:16px}.station-trigger.active{background:#e5e9ee;color:var(--accent)}.station-count{font-size:10px;font-variant-numeric:tabular-nums}
-.station-drop-zone{position:fixed;z-index:145;right:16px;bottom:48px;width:200px;height:100px;max-width:calc(100vw - 32px);border:1px solid var(--line);border-radius:10px;background:#fafafa;box-shadow:0 2px 10px #0000000d;pointer-events:none;color:#626262;transition:width .3s ease,height .3s ease,background .3s ease,border-color .3s ease,box-shadow .3s ease,opacity .3s ease,transform .3s ease;overflow:hidden;--wails-draggable:no-drag}
-.station-drop-idle{z-index:74;width:150px;height:64px;pointer-events:auto}.station-drop-idle:hover{border-color:#b8b8b8;box-shadow:0 4px 14px #00000017}
-.station-drop-active{background:#edf5ff;border-color:var(--accent);color:#0068d9;box-shadow:0 0 0 1px var(--accent),0 3px 12px #0000000d}.station-drop-label{width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:10px;font-size:12px;white-space:nowrap}.station-drop-label>svg{width:28px;height:28px}
+.station-drop-zone{position:fixed;z-index:145;right:16px;bottom:48px;width:200px;height:100px;max-width:calc(100vw - 32px);border:1px solid var(--line);border-radius:10px;background:#fafafa;box-shadow:0 6px 20px #0000001f,0 2px 6px #0000000f;pointer-events:none;color:#626262;transition:width .3s ease,height .3s ease,background .3s ease,border-color .3s ease,box-shadow .3s ease,opacity .3s ease,transform .3s ease;overflow:hidden;--wails-draggable:no-drag}
+.station-drop-idle{z-index:74;width:150px;height:64px;pointer-events:auto}.station-drop-idle:hover{border-color:#b8b8b8;box-shadow:0 9px 28px #00000029,0 3px 8px #00000014}
+.station-drop-active{background:#edf5ff;border-color:var(--accent);color:#0068d9;box-shadow:0 0 0 1px var(--accent),0 6px 20px #0000001f,0 2px 6px #0000000f}.station-drop-label{width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:10px;font-size:12px;white-space:nowrap}.station-drop-label>svg{width:28px;height:28px}
 .station-retained-label{display:flex;align-items:center;gap:10px;width:100%;height:100%;border:0;padding:12px;border-radius:9px;background:transparent;color:inherit;font-family:inherit;text-align:left;cursor:grab;touch-action:none;user-select:none}.station-retained-label:focus-visible{outline-offset:-3px}
-.station-card-moving{z-index:146}.station-card-moving,.station-card-moving *{cursor:grabbing!important}
+.station-drop-idle.station-card-moving{z-index:146;box-shadow:0 14px 36px #00000033,0 4px 12px #0000001a}.station-card-moving,.station-card-moving *{cursor:grabbing!important}
 .station-card-icon{display:grid;place-items:center;width:34px;height:34px;border:1px solid #e1e1e1;border-radius:7px;background:#f0f0f0;color:#626262;flex-shrink:0}.station-card-icon>svg{width:22px;height:22px}.station-card-copy{display:flex;flex-direction:column;gap:4px;min-width:0;white-space:nowrap}.station-card-title{font-size:11px;color:#626262;line-height:15px}.station-card-count{font-size:12px;font-weight:500;font-variant-numeric:tabular-nums;color:#303030;line-height:17px}
 .station-panel{outline:none}
 .station-heading{cursor:default}
