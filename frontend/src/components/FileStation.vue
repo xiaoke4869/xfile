@@ -13,17 +13,10 @@ const emit=defineEmits<{
  dragStart:[event:PointerEvent,entries:Entry[],element:HTMLElement];cancelDrag:[];
 }>()
 const opened=ref(false),selected=ref<Entry[]>([]),panel=ref<HTMLElement>(),trigger=ref<HTMLButtonElement>(),menu=ref<HTMLElement>()
-const menuPosition=ref<{left:string;top:string}>(),viewport=ref({width:innerWidth,height:innerHeight})
+const menuPosition=ref<{left:string;top:string}>(),card=ref<HTMLElement>()
 const selectedPaths=computed(()=>new Set(selected.value.map(entry=>entry.path)))
 const {scroll,box,start:startSelection,update,registerRow,cancelDrag:cancelSelection}=useMarqueeSelection(selected,computed(()=>props.running||!opened.value))
 const collecting=computed(()=>!!props.dragPreview&&!props.dragPreview.fromStation)
-function radiusAt(x:number,y:number){
- const maximum=viewport.value.height/2
- const distance=Math.hypot(viewport.value.width-x,viewport.value.height-y)
- const extent=Math.hypot(viewport.value.width,viewport.value.height)
- return maximum*(.16+.84*Math.max(0,1-distance/extent))
-}
-const radius=computed(()=>props.dragPreview?radiusAt(props.dragPreview.x,props.dragPreview.y):viewport.value.height*.08)
 function insideContent(x:number,y:number){
  const element=document.elementFromPoint(x,y)
  return opened.value&&!!element&&!!scroll.value?.contains(element)&&!element.closest('.os-scrollbar')
@@ -32,8 +25,10 @@ const receivingPanel=computed(()=>collecting.value&&props.dragPreview?.area==='s
 function hit(x:number,y:number){
  if(!collecting.value||props.running)return false
  if(opened.value)return insideContent(x,y)
- const {width,height}=viewport.value
- return x>=0&&x<=width&&y>=0&&y<=height&&Math.hypot(width-x,height-y)<=radiusAt(x,y)
+ const rect=card.value?.getBoundingClientRect()
+ if(!rect||x<rect.left||x>rect.right||y<rect.top||y>rect.bottom)return false
+ const nearestX=Math.max(rect.left+10,Math.min(x,rect.right-10)),nearestY=Math.max(rect.top+10,Math.min(y,rect.bottom-10))
+ return Math.hypot(x-nearestX,y-nearestY)<=10
 }
 async function toggle(){
  if(opened.value){close();return}
@@ -93,11 +88,10 @@ function menuKeys(event:KeyboardEvent){
 }
 function outside(event:PointerEvent){if(!menu.value?.contains(event.target as Node))menuPosition.value=undefined}
 function dismissMenu(){menuPosition.value=undefined}
-function resize(){viewport.value={width:innerWidth,height:innerHeight};dismissMenu()}
 watch(()=>props.entries,entries=>{selected.value=selected.value.filter(entry=>entries.some(item=>item.path===entry.path))})
 watch(()=>props.running,value=>{if(value)menuPosition.value=undefined})
-onMounted(()=>{window.addEventListener('pointerdown',outside);window.addEventListener('resize',resize);window.addEventListener('scroll',dismissMenu,true)})
-onUnmounted(()=>{window.removeEventListener('pointerdown',outside);window.removeEventListener('resize',resize);window.removeEventListener('scroll',dismissMenu,true)})
+onMounted(()=>{window.addEventListener('pointerdown',outside);window.addEventListener('resize',dismissMenu);window.addEventListener('scroll',dismissMenu,true)})
+onUnmounted(()=>{window.removeEventListener('pointerdown',outside);window.removeEventListener('resize',dismissMenu);window.removeEventListener('scroll',dismissMenu,true)})
 defineExpose({hit,close})
 </script>
 
@@ -105,9 +99,12 @@ defineExpose({hit,close})
  <button ref="trigger" class="station-trigger icon-button" :class="{active:opened}" aria-label="文件中转站" :title="`文件中转站 · ${entries.length} 个暂存项目`" aria-haspopup="dialog" :aria-expanded="opened" @click="toggle"><Files/><span v-if="entries.length" class="station-count">{{entries.length}}</span></button>
  <Teleport to="body">
   <Transition name="station-zone">
-   <div v-if="!opened&&(collecting||entries.length)" class="station-drop-zone" :class="{'station-drop-active':collecting&&dragPreview?.area==='station'&&!receivingPanel,'station-drop-idle':!collecting}" :style="collecting?{width:radius+'px',height:radius+'px'}:undefined" :aria-hidden="collecting?true:undefined">
-    <div v-if="collecting" class="station-drop-label"><Files/><span>{{dragPreview?.area==='station'&&!receivingPanel?'松手暂存':'拖入中转站'}}</span></div>
-    <button v-else class="station-drop-label station-retained-label" :aria-label="`打开文件中转站，${entries.length} 个项目`" aria-haspopup="dialog" :aria-expanded="opened" @click="toggle"><Files/><span>{{entries.length}} 个项目</span></button>
+   <div v-if="!opened&&(collecting||entries.length)" ref="card" class="station-drop-zone" :class="{'station-drop-active':collecting&&dragPreview?.area==='station'&&!receivingPanel,'station-drop-idle':!collecting}" :aria-hidden="collecting?true:undefined">
+    <div v-if="collecting" class="station-drop-label"><Files/><span>{{dragPreview?.area==='station'&&!receivingPanel?`松手暂存 ${dragPreview.count} 个项目`:'拖入中转站'}}</span></div>
+    <button v-else class="station-retained-label" :aria-label="`打开文件中转站，${entries.length} 个项目`" aria-haspopup="dialog" :aria-expanded="opened" @click="toggle">
+     <span class="station-card-icons" aria-hidden="true"><FileIcon v-for="(entry,index) in entries.slice(0,3)" :key="entry.path" :name="entry.name" :dir="entry.dir" :style="{left:index*8+'px',transform:`rotate(${(index-(Math.min(entries.length,3)-1)/2)*8}deg)`}"/></span>
+     <span class="station-card-copy"><span class="station-card-title">文件中转站</span><span class="station-card-count">{{entries.length}} 个项目</span></span>
+    </button>
    </div>
   </Transition>
   <Transition name="station-panel">
@@ -136,10 +133,11 @@ defineExpose({hit,close})
 
 <style scoped>
 .station-trigger{gap:5px;min-width:24px;min-height:24px;transition:background .3s ease,color .3s ease}.station-trigger>svg{width:16px;height:16px}.station-trigger.active{background:#e5e9ee;color:var(--accent)}.station-count{font-size:10px;font-variant-numeric:tabular-nums}
-.station-drop-zone{position:fixed;z-index:145;right:0;bottom:0;border:2px solid #3b82f6;border-right:0;border-bottom:0;border-radius:100% 0 0 0;background:#edf4fcdd;pointer-events:none;color:#547398;transition:background .3s ease,border-color .3s ease,opacity .3s ease;overflow:hidden}
-.station-drop-idle{z-index:74;width:100px;height:100px;transition:width .3s ease,height .3s ease,background .3s ease,border-color .3s ease,opacity .3s ease}.station-drop-idle:before{content:'';position:absolute;inset:0 0 36px;pointer-events:auto}.station-drop-idle:hover{width:120px;height:120px}
-.station-drop-active{background:#dcecffed;border-color:#3b82f6;color:#285ca5}.station-drop-label{position:fixed;right:20px;bottom:20px;width:80px;display:flex;flex-direction:column;align-items:center;gap:7px;font-size:11px;white-space:nowrap}.station-drop-zone svg{width:23px;height:23px}
-.station-retained-label{right:16px;bottom:14px;width:56px;border:0;padding:0;border-radius:5px;background:transparent;color:inherit;font-family:inherit;cursor:pointer;pointer-events:auto;transition:color .3s ease}.station-retained-label:hover{color:#285ca5}.station-retained-label:focus-visible{outline-offset:2px}
+.station-drop-zone{position:fixed;z-index:145;right:16px;bottom:48px;width:200px;height:100px;max-width:calc(100vw - 32px);border:1px solid var(--line);border-radius:10px;background:#fafafa;box-shadow:0 2px 10px #0000000d;pointer-events:none;color:#626262;transition:width .3s ease,height .3s ease,background .3s ease,border-color .3s ease,box-shadow .3s ease,opacity .3s ease,transform .3s ease;overflow:hidden;--wails-draggable:no-drag}
+.station-drop-idle{z-index:74;width:150px;height:64px;pointer-events:auto}.station-drop-idle:hover{border-color:#b8b8b8;box-shadow:0 4px 14px #00000017}
+.station-drop-active{background:#edf5ff;border-color:var(--accent);color:#0068d9;box-shadow:0 0 0 1px var(--accent),0 3px 12px #0000000d}.station-drop-label{width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:10px;font-size:12px;white-space:nowrap}.station-drop-label>svg{width:28px;height:28px}
+.station-retained-label{display:flex;align-items:center;gap:10px;width:100%;height:100%;border:0;padding:12px;border-radius:9px;background:transparent;color:inherit;font-family:inherit;text-align:left;cursor:pointer}.station-retained-label:focus-visible{outline-offset:-3px}
+.station-card-icons{position:relative;width:48px;height:34px;flex-shrink:0}.station-card-icons .file-icon{position:absolute;top:0;width:30px;height:34px}.station-card-copy{display:flex;flex-direction:column;gap:4px;min-width:0;white-space:nowrap}.station-card-title{font-size:11px;color:#626262;line-height:15px}.station-card-count{font-size:12px;font-weight:500;font-variant-numeric:tabular-nums;color:#303030;line-height:17px}
 .station-panel{outline:none}
 .station-heading{cursor:default}
 .station-grid{position:relative;overflow:auto;flex:1;min-height:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(86px,1fr));grid-auto-rows:96px;align-content:start;gap:8px;padding:14px;overscroll-behavior:contain;background:#fff;outline:none;border-radius:0 0 9px 9px;transition:background .3s ease,box-shadow .3s ease}
@@ -147,6 +145,6 @@ defineExpose({hit,close})
 .station-entry{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:8px;min-width:0;padding:10px 5px 5px;border:1px solid transparent;border-radius:6px;user-select:none;cursor:default;transition:background .3s ease,border-color .3s ease,opacity .3s ease}.station-entry:hover{background:#f2f5f9}.station-entry.selected{background:#e7f0ff;border-color:#bfd4f4}.station-entry .file-icon{width:34px;height:34px}.station-entry>span{font-size:11px;line-height:16px;text-align:center;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:100%}.station-drag-source{opacity:.45}
 .station-empty{grid-column:1/-1;align-self:center;text-align:center;font-size:11px;color:var(--muted);pointer-events:none;margin-top:44px}
 .station-panel button,.station-context-menu button{transition:background .3s ease,color .3s ease}.station-entry:focus-visible,.station-panel button:focus-visible,.station-trigger:focus-visible{outline-offset:-2px}
-.station-zone-enter-from,.station-zone-leave-to{opacity:0}.station-panel-enter-active,.station-panel-leave-active,.station-menu-enter-active,.station-menu-leave-active{transition:opacity .3s ease,transform .3s ease}.station-panel-enter-from,.station-panel-leave-to,.station-menu-enter-from,.station-menu-leave-to{opacity:0;transform:translateY(8px)}
+.station-zone-enter-from,.station-zone-leave-to{opacity:0;transform:translateY(6px)}.station-zone-leave-active{pointer-events:none}.station-panel-enter-active,.station-panel-leave-active,.station-menu-enter-active,.station-menu-leave-active{transition:opacity .3s ease,transform .3s ease}.station-panel-enter-from,.station-panel-leave-to,.station-menu-enter-from,.station-menu-leave-to{opacity:0;transform:translateY(8px)}
 .station-panel-leave-active{pointer-events:none}
 </style>

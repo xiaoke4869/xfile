@@ -17,9 +17,8 @@ export default async function(page,origin='http://127.0.0.1:5173'){
   return box
  }
  const open=async index=>{
-  const retained=page.locator('.station-retained-label')
-  if(index===0&&await retained.isVisible())await retained.click()
-  else await page.getByRole('button',{name:labels[index],exact:true}).click()
+  // The compact station card sits beneath other anchored panels; switch through the status bar.
+  await page.getByRole('button',{name:labels[index],exact:true}).click()
   await settle();assert(await page.locator('.anchored-tool-panel').count()===1,'多个固定面板同时展开');return page.locator(selectors[index])
  }
  await page.setViewportSize({width:1100,height:760})
