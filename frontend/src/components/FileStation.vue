@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed,nextTick,onMounted,onUnmounted,ref,watch } from 'vue'
-import { Close,CopyDocument,Delete,Document,Files,FolderOpened } from '@element-plus/icons-vue'
+import { Box,Close,CopyDocument,Delete,Document,Files,FolderOpened } from '@element-plus/icons-vue'
 import { vScrollbars } from '../scrollbars'
 import { useMarqueeSelection } from '../marquee-selection'
 import type { DragPreview } from '../file-drag'
@@ -14,9 +14,49 @@ const emit=defineEmits<{
 }>()
 const opened=ref(false),selected=ref<Entry[]>([]),panel=ref<HTMLElement>(),trigger=ref<HTMLButtonElement>(),menu=ref<HTMLElement>()
 const menuPosition=ref<{left:string;top:string}>(),card=ref<HTMLElement>()
+const cardPosition=ref<{left:number;top:number}>(),movingCard=ref(false),viewport=ref({width:document.documentElement.clientWidth,height:innerHeight})
+let cardMove:{id:number;x:number;y:number;left:number;top:number;element:HTMLElement}|undefined,suppressCardClick=false
 const selectedPaths=computed(()=>new Set(selected.value.map(entry=>entry.path)))
 const {scroll,box,start:startSelection,update,registerRow,cancelDrag:cancelSelection}=useMarqueeSelection(selected,computed(()=>props.running||!opened.value))
 const collecting=computed(()=>!!props.dragPreview&&!props.dragPreview.fromStation)
+function fitCardPosition(left:number,top:number){
+ const width=Math.min(collecting.value?200:150,viewport.value.width-32),height=collecting.value?100:64
+ return {left:Math.max(16,Math.min(left,viewport.value.width-width-16)),top:Math.max(16,Math.min(top,viewport.value.height-height-48))}
+}
+const cardStyle=computed(()=>{
+ if(!cardPosition.value)return
+ const position=fitCardPosition(cardPosition.value.left,cardPosition.value.top)
+ return {left:position.left+'px',top:position.top+'px',right:'auto',bottom:'auto'}
+})
+function startCardMove(event:PointerEvent){
+ if(event.button!==0||collecting.value)return
+ const bounds=card.value?.getBoundingClientRect()
+ if(!bounds)return
+ suppressCardClick=false
+ const element=event.currentTarget as HTMLElement
+ cardMove={id:event.pointerId,x:event.clientX,y:event.clientY,left:bounds.left,top:bounds.top,element}
+ element.setPointerCapture(event.pointerId)
+}
+function moveCard(event:PointerEvent){
+ if(cardMove?.id!==event.pointerId)return
+ const dx=event.clientX-cardMove.x,dy=event.clientY-cardMove.y
+ if(!movingCard.value&&Math.hypot(dx,dy)<4)return
+ event.preventDefault();movingCard.value=true;suppressCardClick=true
+ cardPosition.value=fitCardPosition(cardMove.left+dx,cardMove.top+dy)
+}
+function finishCardMove(){
+ const previous=cardMove;cardMove=undefined;movingCard.value=false
+ if(previous?.element.hasPointerCapture(previous.id))previous.element.releasePointerCapture(previous.id)
+}
+function openCard(event:MouseEvent){
+ if(suppressCardClick&&event.detail){suppressCardClick=false;event.preventDefault();return}
+ suppressCardClick=false;void toggle()
+}
+function resize(){
+ finishCardMove();viewport.value={width:document.documentElement.clientWidth,height:innerHeight}
+ if(cardPosition.value)cardPosition.value=fitCardPosition(cardPosition.value.left,cardPosition.value.top)
+ dismissMenu()
+}
 function insideContent(x:number,y:number){
  const element=document.elementFromPoint(x,y)
  return opened.value&&!!element&&!!scroll.value?.contains(element)&&!element.closest('.os-scrollbar')
@@ -90,8 +130,9 @@ function outside(event:PointerEvent){if(!menu.value?.contains(event.target as No
 function dismissMenu(){menuPosition.value=undefined}
 watch(()=>props.entries,entries=>{selected.value=selected.value.filter(entry=>entries.some(item=>item.path===entry.path))})
 watch(()=>props.running,value=>{if(value)menuPosition.value=undefined})
-onMounted(()=>{window.addEventListener('pointerdown',outside);window.addEventListener('resize',dismissMenu);window.addEventListener('scroll',dismissMenu,true)})
-onUnmounted(()=>{window.removeEventListener('pointerdown',outside);window.removeEventListener('resize',dismissMenu);window.removeEventListener('scroll',dismissMenu,true)})
+watch([opened,collecting],finishCardMove)
+onMounted(()=>{window.addEventListener('pointerdown',outside);window.addEventListener('resize',resize);window.addEventListener('blur',finishCardMove);window.addEventListener('scroll',dismissMenu,true)})
+onUnmounted(()=>{finishCardMove();window.removeEventListener('pointerdown',outside);window.removeEventListener('resize',resize);window.removeEventListener('blur',finishCardMove);window.removeEventListener('scroll',dismissMenu,true)})
 defineExpose({hit,close})
 </script>
 
@@ -99,10 +140,10 @@ defineExpose({hit,close})
  <button ref="trigger" class="station-trigger icon-button" :class="{active:opened}" aria-label="文件中转站" :title="`文件中转站 · ${entries.length} 个暂存项目`" aria-haspopup="dialog" :aria-expanded="opened" @click="toggle"><Files/><span v-if="entries.length" class="station-count">{{entries.length}}</span></button>
  <Teleport to="body">
   <Transition name="station-zone">
-   <div v-if="!opened&&(collecting||entries.length)" ref="card" class="station-drop-zone" :class="{'station-drop-active':collecting&&dragPreview?.area==='station'&&!receivingPanel,'station-drop-idle':!collecting}" :aria-hidden="collecting?true:undefined">
-    <div v-if="collecting" class="station-drop-label"><Files/><span>{{dragPreview?.area==='station'&&!receivingPanel?`松手暂存 ${dragPreview.count} 个项目`:'拖入中转站'}}</span></div>
-    <button v-else class="station-retained-label" :aria-label="`打开文件中转站，${entries.length} 个项目`" aria-haspopup="dialog" :aria-expanded="opened" @click="toggle">
-     <span class="station-card-icons" aria-hidden="true"><FileIcon v-for="(entry,index) in entries.slice(0,3)" :key="entry.path" :name="entry.name" :dir="entry.dir" :style="{left:index*8+'px',transform:`rotate(${(index-(Math.min(entries.length,3)-1)/2)*8}deg)`}"/></span>
+   <div v-if="!opened&&(collecting||entries.length)" ref="card" class="station-drop-zone" :class="{'station-drop-active':collecting&&dragPreview?.area==='station'&&!receivingPanel,'station-drop-idle':!collecting,'station-card-moving':movingCard}" :style="cardStyle" :aria-hidden="collecting?true:undefined">
+    <div v-if="collecting" class="station-drop-label"><Box/><span>{{dragPreview?.area==='station'&&!receivingPanel?`松手暂存 ${dragPreview.count} 个项目`:'拖入中转站'}}</span></div>
+    <button v-else class="station-retained-label" :aria-label="`打开文件中转站，${entries.length} 个项目`" aria-haspopup="dialog" :aria-expanded="opened" @pointerdown="startCardMove" @pointermove="moveCard" @pointerup="finishCardMove" @pointercancel="finishCardMove" @lostpointercapture="finishCardMove" @click="openCard">
+     <span class="station-card-icon" aria-hidden="true"><Box/></span>
      <span class="station-card-copy"><span class="station-card-title">文件中转站</span><span class="station-card-count">{{entries.length}} 个项目</span></span>
     </button>
    </div>
@@ -136,8 +177,9 @@ defineExpose({hit,close})
 .station-drop-zone{position:fixed;z-index:145;right:16px;bottom:48px;width:200px;height:100px;max-width:calc(100vw - 32px);border:1px solid var(--line);border-radius:10px;background:#fafafa;box-shadow:0 2px 10px #0000000d;pointer-events:none;color:#626262;transition:width .3s ease,height .3s ease,background .3s ease,border-color .3s ease,box-shadow .3s ease,opacity .3s ease,transform .3s ease;overflow:hidden;--wails-draggable:no-drag}
 .station-drop-idle{z-index:74;width:150px;height:64px;pointer-events:auto}.station-drop-idle:hover{border-color:#b8b8b8;box-shadow:0 4px 14px #00000017}
 .station-drop-active{background:#edf5ff;border-color:var(--accent);color:#0068d9;box-shadow:0 0 0 1px var(--accent),0 3px 12px #0000000d}.station-drop-label{width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:10px;font-size:12px;white-space:nowrap}.station-drop-label>svg{width:28px;height:28px}
-.station-retained-label{display:flex;align-items:center;gap:10px;width:100%;height:100%;border:0;padding:12px;border-radius:9px;background:transparent;color:inherit;font-family:inherit;text-align:left;cursor:pointer}.station-retained-label:focus-visible{outline-offset:-3px}
-.station-card-icons{position:relative;width:48px;height:34px;flex-shrink:0}.station-card-icons .file-icon{position:absolute;top:0;width:30px;height:34px}.station-card-copy{display:flex;flex-direction:column;gap:4px;min-width:0;white-space:nowrap}.station-card-title{font-size:11px;color:#626262;line-height:15px}.station-card-count{font-size:12px;font-weight:500;font-variant-numeric:tabular-nums;color:#303030;line-height:17px}
+.station-retained-label{display:flex;align-items:center;gap:10px;width:100%;height:100%;border:0;padding:12px;border-radius:9px;background:transparent;color:inherit;font-family:inherit;text-align:left;cursor:grab;touch-action:none;user-select:none}.station-retained-label:focus-visible{outline-offset:-3px}
+.station-card-moving{z-index:146}.station-card-moving,.station-card-moving *{cursor:grabbing!important}
+.station-card-icon{display:grid;place-items:center;width:34px;height:34px;border:1px solid #e1e1e1;border-radius:7px;background:#f0f0f0;color:#626262;flex-shrink:0}.station-card-icon>svg{width:22px;height:22px}.station-card-copy{display:flex;flex-direction:column;gap:4px;min-width:0;white-space:nowrap}.station-card-title{font-size:11px;color:#626262;line-height:15px}.station-card-count{font-size:12px;font-weight:500;font-variant-numeric:tabular-nums;color:#303030;line-height:17px}
 .station-panel{outline:none}
 .station-heading{cursor:default}
 .station-grid{position:relative;overflow:auto;flex:1;min-height:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(86px,1fr));grid-auto-rows:96px;align-content:start;gap:8px;padding:14px;overscroll-behavior:contain;background:#fff;outline:none;border-radius:0 0 9px 9px;transition:background .3s ease,box-shadow .3s ease}
