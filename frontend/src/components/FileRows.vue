@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { friendlyError } from '../errors'
 import { computed,onUnmounted,ref,watch } from 'vue'
 import { ArrowRight, Loading } from '@element-plus/icons-vue'
 import FileIcon from './FileIcon.vue'
@@ -6,7 +7,7 @@ import { api } from '../api'
 import { size,entryType,sortEntries,pathKey,type SortField } from '../format'
 import type { Entry } from '../types'
 const props=withDefaults(defineProps<{entries:Entry[];selected:string[];expanded:Record<string,boolean>;depth?:number;sortField?:SortField;sortDirection?:'asc'|'desc';showHidden?:boolean;directorySizes:Record<string,number>;sizeLoading:Record<string,boolean>;sizeDisabled:boolean;session?:number;dropTarget?:string;dropGroup?:boolean;dragging?:string[];revealPath?:string}>(),{depth:0,sortField:'name',sortDirection:'asc',showHidden:false,session:0})
-const emit=defineEmits<{row:[entry:Entry,element:HTMLElement|null];select:[entry:Entry,event:MouseEvent];navigate:[path:string];error:[message:string];context:[event:MouseEvent,entry:Entry];calculateSize:[path:string];calculateLevel:[parent:string,entries:Entry[]];expanded:[path:string,value:boolean];listed:[path:string,entries:Entry[]]}>()
+const emit=defineEmits<{row:[entry:Entry,element:HTMLElement|null];select:[entry:Entry,event:MouseEvent];navigate:[path:string];openFile:[entry:Entry];error:[message:string];context:[event:MouseEvent,entry:Entry];calculateSize:[path:string];calculateLevel:[parent:string,entries:Entry[]];expanded:[path:string,value:boolean];listed:[path:string,entries:Entry[]]}>()
 const children=ref<Record<string,Entry[]>>({}),loading=ref<Record<string,boolean>>({})
 let disposed=false
 onUnmounted(()=>{disposed=true})
@@ -21,10 +22,10 @@ watch(()=>props.revealPath,async path=>{
  const ancestor=ordered.value.find(entry=>entry.dir&&!entry.link&&pathKey(path).startsWith(pathKey(entry.path)+'/'))
  if(ancestor&&!props.expanded[ancestor.path])expand(ancestor)
 },{immediate:true})
-async function open(entry:Entry){
+function open(entry:Entry){
  if(entry.link)return
  if(entry.dir){emit('navigate',entry.path);return}
- try{await api('OpenFile',entry.path)}catch(err){emit('error','打开文件失败：'+String(err))}
+ emit('openFile',entry)
 }
 function expand(e:Entry){emit('expanded',e.path,!props.expanded[e.path])}
 async function loadChildren(e:Entry){
@@ -38,7 +39,7 @@ async function loadChildren(e:Entry){
   emit('listed',e.path,result)
   children.value[e.path]=result
   calculateLevel(e.path)
- }catch(err){if(!disposed&&session===props.session){emit('error',String(err));emit('expanded',e.path,false);emit('listed',e.path,[])}}
+ }catch(err){if(!disposed&&session===props.session){emit('error',friendlyError(err,'folder'));emit('expanded',e.path,false);emit('listed',e.path,[])}}
  finally{
   loading.value[e.path]=false
   if(!disposed&&session!==props.session&&props.expanded[e.path])void loadChildren(e)
@@ -55,6 +56,6 @@ async function loadChildren(e:Entry){
    </td>
    <td><template v-if="entry.dir"><button v-if="sizeLoading[entry.path]||directorySizes[entry.path]===undefined" class="text-button folder-size-button" :aria-label="`计算文件夹 ${entry.name} 的大小`" :aria-busy="!!sizeLoading[entry.path]" :disabled="entry.link||sizeDisabled||sizeLoading[entry.path]" @click.stop="emit('calculateSize',entry.path)" @dblclick.stop>{{sizeLoading[entry.path]?'计算中…':'计算'}}</button><span v-else>{{size(directorySizes[entry.path]!)}}</span></template><template v-else>{{size(entry.size)}}</template></td><td>{{entryType(entry)}}</td><td>{{new Date(entry.modified).toLocaleDateString('zh-CN')}}</td>
   </tr>
-  <FileRows v-if="expanded[entry.path]&&children[entry.path]" :entries="children[entry.path]" :selected="selected" :expanded="expanded" :depth="depth+1" :sort-field="sortField" :sort-direction="sortDirection" :show-hidden="showHidden" :directory-sizes="directorySizes" :size-loading="sizeLoading" :size-disabled="sizeDisabled" :session="session" :drop-target="dropTarget" :drop-group="dropGroup" :dragging="dragging" :reveal-path="revealPath" @row="(entry,el)=>emit('row',entry,el)" @expanded="(path,value)=>emit('expanded',path,value)" @listed="(path,entries)=>emit('listed',path,entries)" @calculate-size="emit('calculateSize',$event)" @calculate-level="(parent,entries)=>emit('calculateLevel',parent,entries)" @select="(e,event)=>emit('select',e,event)" @navigate="emit('navigate',$event)" @context="(event,entry)=>emit('context',event,entry)" @error="emit('error',$event)"/>
+  <FileRows v-if="expanded[entry.path]&&children[entry.path]" :entries="children[entry.path]" :selected="selected" :expanded="expanded" :depth="depth+1" :sort-field="sortField" :sort-direction="sortDirection" :show-hidden="showHidden" :directory-sizes="directorySizes" :size-loading="sizeLoading" :size-disabled="sizeDisabled" :session="session" :drop-target="dropTarget" :drop-group="dropGroup" :dragging="dragging" :reveal-path="revealPath" @row="(entry,el)=>emit('row',entry,el)" @expanded="(path,value)=>emit('expanded',path,value)" @listed="(path,entries)=>emit('listed',path,entries)" @calculate-size="emit('calculateSize',$event)" @calculate-level="(parent,entries)=>emit('calculateLevel',parent,entries)" @select="(e,event)=>emit('select',e,event)" @navigate="emit('navigate',$event)" @open-file="emit('openFile',$event)" @context="(event,entry)=>emit('context',event,entry)" @error="emit('error',$event)"/>
  </template>
 </template>

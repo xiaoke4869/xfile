@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,22 +20,26 @@ import (
 )
 
 type FileService struct {
-	app                  *application.App
-	mu                   sync.Mutex
-	plan                 *core.Plan
-	scan                 *core.Snapshot
-	scanKey              string
-	targetKey            string
-	targetEntries        []core.Entry
-	previewCancel        context.CancelFunc
-	latestRevision       int
-	task                 core.Task
-	taskCancel           context.CancelFunc
-	taskRunning          bool
-	fileOperationRunning bool
-	fileOperationID      string
-	fileTask             core.Task
-	tasksPath            string
+	app                    *application.App
+	mu                     sync.Mutex
+	plan                   *core.Plan
+	scan                   *core.Snapshot
+	scanKey                string
+	targetKey              string
+	targetEntries          []core.Entry
+	previewCancel          context.CancelFunc
+	archivePreviewCancel   context.CancelFunc
+	archivePreviewRevision int64
+	latestRevision         int
+	task                   core.Task
+	taskCancel             context.CancelFunc
+	taskRunning            bool
+	fileOperationRunning   bool
+	fileOperationID        string
+	fileTask               core.Task
+	tasksPath              string
+	systemLog              *systemLog
+	logger                 *slog.Logger
 }
 
 func newFileService() *FileService {
@@ -270,6 +275,7 @@ func (s *FileService) Start(id string, revision int) (string, error) {
 			}
 		}
 		if e != nil {
+			s.RecordSystemLog("error", "Start", e.Error(), "")
 			s.mu.Lock()
 			s.task.Status = "stale_plan"
 			if errors.Is(e, context.Canceled) {
@@ -295,6 +301,7 @@ func (s *FileService) Start(id string, revision int) (string, error) {
 			t.Error += "；关联原任务日志失败：" + err.Error()
 			_ = core.AtomicJSON(filepath.Join(t.Directory, "summary.json"), t)
 		}
+		s.recordTaskErrors(t)
 		s.mu.Lock()
 		s.task = t
 		s.taskRunning = false

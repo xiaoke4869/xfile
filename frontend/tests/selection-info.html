@@ -16,6 +16,7 @@ let cancelled=0
 setTransport({async call(object,method,windowName,request){
  if(object===10){cancelled++;return}
  if(object!==0)return
+ if(request.methodName?.endsWith('.RecordSystemLog'))return
  const name=request.methodName.split('.').pop(),[path,eventName]=request.args
  if(name==='Home')return {home:'/info',locations:[]}
  if(name==='List')return [...folders,file]
@@ -76,7 +77,7 @@ try{
  assert(metrics()[1].textContent.includes('文件 5 个'),'混合选择未累加普通文件数量')
  await close();await context(folders)
  metrics()[0].querySelector('button').click();await flush();pending.shift().reject(new Error('没有读取权限'));await flush()
- assert(dialog().querySelector('[role=alert]').textContent.includes(folders[0].path)&&dialog().textContent.includes('计算未完成')&&pending.length===0,'失败未标记为未完成或错误后仍继续统计')
+ assert(dialog().querySelector('[role=alert]').textContent.includes('没有读取权限')&&!dialog().querySelector('[role=alert]').textContent.includes(folders[0].path)&&dialog().textContent.includes('计算未完成')&&pending.length===0,'失败未标记为未完成或错误后仍继续统计')
  await close();await context([folders[0]])
  assert(dialog().querySelector('h3').textContent===folders[0].name&&dialog().textContent.includes('修改日期')&&metrics().length===2,'单目录简介详情回归')
  await close();await context([file])

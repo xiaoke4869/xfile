@@ -172,7 +172,10 @@ func existingDirectory(path string) (string, error) {
 		path = next
 	}
 }
-func CheckSpace(p *Plan) error {
+func CheckSpace(ctx context.Context, p *Plan) error {
+	if err := CheckContext(ctx); err != nil {
+		return err
+	}
 	volume, free, e := DiskInfo(p.Config.Target)
 	if e != nil {
 		return fmt.Errorf("无法检查目标磁盘空间：%w", e)
@@ -180,6 +183,9 @@ func CheckSpace(p *Plan) error {
 	var need uint64
 	volumes := map[string]string{}
 	for _, f := range p.Files {
+		if err := CheckContext(ctx); err != nil {
+			return err
+		}
 		dir := filepath.Dir(f.Source)
 		sourceVolume, ok := volumes[dir]
 		if !ok {
@@ -196,7 +202,7 @@ func CheckSpace(p *Plan) error {
 	if need > free {
 		return fmt.Errorf("目标磁盘空间不足：跨磁盘待复制 %d 字节，可用 %d 字节", need, free)
 	}
-	return nil
+	return CheckContext(ctx)
 }
 func ValidateSources(sources []Source) ([]Source, error) {
 	if len(sources) == 0 {
@@ -608,7 +614,7 @@ func MakePlan(ctx context.Context, snap *Snapshot, c Config, existing []Entry) (
 	if len(p.Files) == 0 {
 		p.Issues = append(p.Issues, "没有可移动的普通文件")
 	}
-	if err := CheckSpace(p); err != nil {
+	if err := CheckSpace(ctx, p); err != nil {
 		p.Issues = append(p.Issues, err.Error())
 	}
 	p.ID = Fingerprint(p)

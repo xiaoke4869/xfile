@@ -36,6 +36,7 @@ func (s *FileService) MeasureDirectory(ctx context.Context, path, eventName stri
 	result := DirectoryMeasurement{DirectoryCount: count}
 	if err != nil {
 		result.Error = err.Error()
+		s.RecordSystemLog("error", "MeasureDirectory", path+": "+err.Error(), "")
 	}
 	return result
 }

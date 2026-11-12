@@ -13,6 +13,7 @@ let listing=[folder,file],fail=false,deferred=false,resolveList
 const calls=[]
 setTransport({async call(object,method,windowName,request){
  if(object!==0)return
+ if(request.methodName?.endsWith('.RecordSystemLog'))return
  const name=request.methodName.split('.').pop();calls.push({name,args:request.args})
  if(name==='Home')return {home:'/refresh',locations:[]}
  if(name==='Tasks')return []
@@ -62,7 +63,7 @@ try{
  listing=[file];await context();assert(!action().disabled,'空目录不能刷新');action().click();await flush()
  assert(state.entries[0].path===file.path,'空目录刷新未显示新增项目')
  fail=true;await context();action().click();await flush()
- assert(state.path==='/refresh'&&state.entries[0].path===file.path&&!menu()&&document.querySelector('.toast-container').textContent.includes('permission denied'),'刷新失败改变目录或没有提示')
+ assert(state.path==='/refresh'&&state.entries[0].path===file.path&&!menu()&&document.querySelector('.toast-container').textContent.includes('没有操作权限'),'刷新失败改变目录或没有提示')
  fail=false;deferred=true;await context();action().click();await flush()
  assert(state.browserLoading,'刷新未进入加载状态')
  await context();assert(action().disabled,'加载中刷新未置灰')

@@ -13,7 +13,7 @@ export function useMarqueeSelection(selected:Ref<Entry[]>,disabled:Ref<boolean>)
  function update(){
   const el=scroll.value
   if(!el||!drag?.active)return
-  const rect=el.getBoundingClientRect(),header=el.querySelector('thead')!.getBoundingClientRect()
+  const rect=el.getBoundingClientRect(),header=el.querySelector('thead')?.getBoundingClientRect()||{bottom:rect.top}
   const x=Math.max(0,Math.min(el.clientWidth,drag.clientX-rect.left))+el.scrollLeft
   const y=Math.max(header.bottom-rect.top,Math.min(el.clientHeight,drag.clientY-rect.top))+el.scrollTop
   const left=Math.min(drag.x,x),top=Math.min(drag.y,y),right=Math.max(drag.x,x),bottom=Math.max(drag.y,y)
@@ -30,7 +30,7 @@ export function useMarqueeSelection(selected:Ref<Entry[]>,disabled:Ref<boolean>)
  }
  function autoScroll(time:number){
   if(!drag?.active||!scroll.value)return
-  const el=scroll.value,rect=el.getBoundingClientRect(),header=el.querySelector('thead')!.getBoundingClientRect()
+  const el=scroll.value,rect=el.getBoundingClientRect(),header=el.querySelector('thead')?.getBoundingClientRect()||{bottom:rect.top}
   const delta=Math.min(32,time-lastFrame||16);lastFrame=time
   if(drag.clientX>=rect.left&&drag.clientX<=rect.right){
    const edge=32,top=header.bottom,bottom=rect.top+el.clientHeight
@@ -70,10 +70,10 @@ export function useMarqueeSelection(selected:Ref<Entry[]>,disabled:Ref<boolean>)
  function start(event:PointerEvent){
   const el=scroll.value,target=event.target as HTMLElement
   if(!el||disabled.value||event.button!==0||event.pointerType!=='mouse'||target.closest('button,input,a,thead,.file-entry-target'))return
-  const rect=el.getBoundingClientRect(),header=el.querySelector('thead')!.getBoundingClientRect()
+  const rect=el.getBoundingClientRect(),header=el.querySelector('thead')?.getBoundingClientRect()||{bottom:rect.top}
   if(event.clientX>=rect.left+el.clientWidth||event.clientY>=rect.top+el.clientHeight||event.clientY<header.bottom)return
   event.preventDefault()
-  el.closest<HTMLElement>('.file-panel')?.focus({preventScroll:true})
+  el.closest<HTMLElement>('.file-panel,.station-panel')?.focus({preventScroll:true})
   drag={id:event.pointerId,x:event.clientX-rect.left+el.scrollLeft,y:event.clientY-rect.top+el.scrollTop,clientX:event.clientX,clientY:event.clientY,startX:event.clientX,startY:event.clientY,previous:[...selected.value],additive:event.ctrlKey||event.metaKey||event.shiftKey,active:false}
   window.addEventListener('pointermove',move,{passive:false})
   window.addEventListener('pointerup',up)

@@ -2,7 +2,7 @@ import { onMounted,onUnmounted,ref,watch,type Ref } from 'vue'
 import { parent,pathKey } from './format'
 import type { Entry } from './types'
 
-export type DragPreview={x:number;y:number;sources:Entry[];target?:Entry;area?:'row'|'blank'|'favorite';count:number;scroll?:HTMLElement}
+export type DragPreview={x:number;y:number;sources:Entry[];target?:Entry;area?:'row'|'blank'|'favorite'|'station';count:number;scroll?:HTMLElement;fromStation?:boolean}
 
 export function dropSources(sources:Entry[],target:Entry){
  if(!target.dir)return sources
@@ -10,11 +10,11 @@ export function dropSources(sources:Entry[],target:Entry){
  return sources.filter(source=>pathKey(parent(source.path))!==pathKey(target.path)&&!directories.some(directory=>pathKey(source.path).startsWith(directory)))
 }
 
-export function useFileDrag(selected:Ref<Entry[]>,disabled:Ref<boolean>,scroll:Ref<HTMLElement|undefined>,drop:(sources:Entry[],target:Entry)=>void,extraTarget:(element:Element,insideList:boolean)=>{entry:Entry;area:'blank'|'favorite'}|undefined,getScrolls:()=>HTMLElement[]=()=>scroll.value?[scroll.value]:[]){
+export function useFileDrag(selected:Ref<Entry[]>,disabled:Ref<boolean>,scroll:Ref<HTMLElement|undefined>,drop:(sources:Entry[],target:Entry,fromStation:boolean)=>void,extraTarget:(element:Element,insideList:boolean)=>{entry:Entry;area:'blank'|'favorite'}|undefined,getScrolls:()=>HTMLElement[]=()=>scroll.value?[scroll.value]:[],station?:{hit:(x:number,y:number)=>boolean;collect:(sources:Entry[])=>void}){
  const rows=new Map<HTMLElement,Entry>()
  const elements=new Map<string,HTMLElement>()
  const preview=ref<DragPreview>()
- let drag:{id:number;startX:number;startY:number;x:number;y:number;previous:Entry[];sources:Entry[];active:boolean}|undefined
+ let drag:{id:number;startX:number;startY:number;x:number;y:number;previous:Entry[];sources:Entry[];active:boolean;element:HTMLElement;fromStation:boolean}|undefined
  let frame=0,lastFrame=0,suppressClick=false
  function registerRow(entry:Entry,element:HTMLElement|null,scope=''){
   const key=scope+'\0'+entry.path
@@ -24,7 +24,7 @@ export function useFileDrag(selected:Ref<Entry[]>,disabled:Ref<boolean>,scroll:R
   else elements.delete(key)
  }
  function receiver(target:Entry){
-  if(!drag||target.link)return false
+  if(!drag||target.link||drag.fromStation&&!target.dir)return false
   const key=pathKey(target.path)
   if(drag.sources.some(source=>pathKey(source.path)===key||source.dir&&key.startsWith(pathKey(source.path)+'/')))return false
   return target.dir?dropSources(drag.sources,target).length>0:drag.sources.every(source=>!source.dir&&!source.link)
@@ -35,18 +35,19 @@ export function useFileDrag(selected:Ref<Entry[]>,disabled:Ref<boolean>,scroll:R
   const el=getScrolls().find(candidate=>!!element&&candidate.contains(element))
   const rect=el?.getBoundingClientRect(),header=el?.querySelector('thead')?.getBoundingClientRect()
   const insideList=!!el&&!!rect&&!!header&&drag.x>=rect.left&&drag.x<rect.left+el.clientWidth&&drag.y>=header.bottom&&drag.y<rect.top+el.clientHeight
-  let target:Entry|undefined,area:'row'|'blank'|'favorite'|undefined
-  if(insideList&&el&&element?.closest('.file-entry-target')){
+  let target:Entry|undefined,area:DragPreview['area']
+  if(!drag.fromStation&&station?.hit(drag.x,drag.y))area='station'
+  if(!area&&insideList&&el&&element?.closest('.file-entry-target')){
    const row=element?.closest('tr') as HTMLElement|undefined
    const entry=row&&el.contains(row)?rows.get(row):undefined
    if(entry&&receiver(entry)){target=entry;area='row'}
   }
-  if(!target&&element){
+  if(!target&&!area&&element){
    const extra=extraTarget(element,insideList)
    if(extra&&receiver(extra.entry)){target=extra.entry;area=extra.area}
   }
   if(preview.value?.x===drag.x&&preview.value.y===drag.y&&preview.value.target?.path===target?.path&&preview.value.area===area&&preview.value.scroll===el)return
-  preview.value={x:drag.x,y:drag.y,sources:drag.sources,target,area,scroll:el,count:target?dropSources(drag.sources,target).length:drag.sources.length}
+  preview.value={x:drag.x,y:drag.y,sources:drag.sources,target,area,scroll:el,fromStation:drag.fromStation,count:target?dropSources(drag.sources,target).length:drag.sources.length}
  }
  function autoScroll(time:number){
   if(!drag?.active||!scroll.value)return
@@ -74,8 +75,8 @@ export function useFileDrag(selected:Ref<Entry[]>,disabled:Ref<boolean>,scroll:R
   window.removeEventListener('pointercancel',cancelDrag)
   window.removeEventListener('keydown',key,true)
   window.removeEventListener('blur',cancelDrag)
-  if(scroll.value?.hasPointerCapture(current.id))scroll.value.releasePointerCapture(current.id)
-  if(cancel&&current.active)selected.value=current.previous
+  if(current.element.hasPointerCapture(current.id))current.element.releasePointerCapture(current.id)
+  if(cancel&&current.active&&!current.fromStation)selected.value=current.previous
  }
  function cancelDrag(){finish(true)}
  function key(event:KeyboardEvent){if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();cancelDrag()}}
@@ -84,8 +85,8 @@ export function useFileDrag(selected:Ref<Entry[]>,disabled:Ref<boolean>,scroll:R
   drag.x=event.clientX;drag.y=event.clientY
   if(!drag.active){
    if(Math.hypot(drag.x-drag.startX,drag.y-drag.startY)<4)return
-   drag.active=true;suppressClick=true;selected.value=[...drag.sources]
-   scroll.value?.setPointerCapture(drag.id)
+   drag.active=true;suppressClick=true;if(!drag.fromStation)selected.value=[...drag.sources]
+   drag.element.setPointerCapture(drag.id)
    frame=requestAnimationFrame(autoScroll)
   }
   event.preventDefault();update()
@@ -93,9 +94,10 @@ export function useFileDrag(selected:Ref<Entry[]>,disabled:Ref<boolean>,scroll:R
  function up(event:PointerEvent){
   if(!drag||event.pointerId!==drag.id)return
   if(drag.active)move(event)
-  const sources=drag.sources,target=preview.value?.target
+  const sources=drag.sources,target=preview.value?.target,collect=preview.value?.area==='station',fromStation=drag.fromStation
   finish()
-  if(target)drop(sources,target)
+  if(collect)station?.collect(sources)
+  else if(target)drop(sources,target,fromStation)
  }
  function start(event:PointerEvent){
   const el=scroll.value,target=event.target as HTMLElement
@@ -105,7 +107,15 @@ export function useFileDrag(selected:Ref<Entry[]>,disabled:Ref<boolean>,scroll:R
   const sources=selected.value.some(source=>source.path===entry.path)?[...selected.value]:[entry]
   if(sources.some(source=>source.link))return
   event.preventDefault();el.closest<HTMLElement>('.file-panel')?.focus({preventScroll:true})
-  drag={id:event.pointerId,startX:event.clientX,startY:event.clientY,x:event.clientX,y:event.clientY,previous:[...selected.value],sources,active:false}
+  begin(event,sources,el,false)
+ }
+ function startEntries(event:PointerEvent,sources:Entry[],element:HTMLElement){
+  if(disabled.value||event.button!==0||event.pointerType!=='mouse'||!sources.length||sources.some(entry=>entry.link))return
+  event.preventDefault();begin(event,sources,element,true)
+ }
+ function begin(event:PointerEvent,sources:Entry[],element:HTMLElement,fromStation:boolean){
+  cancelDrag()
+  drag={id:event.pointerId,startX:event.clientX,startY:event.clientY,x:event.clientX,y:event.clientY,previous:[...selected.value],sources:[...sources],active:false,element,fromStation}
   window.addEventListener('pointermove',move,{passive:false})
   window.addEventListener('pointerup',up)
   window.addEventListener('pointercancel',cancelDrag)
@@ -118,5 +128,5 @@ export function useFileDrag(selected:Ref<Entry[]>,disabled:Ref<boolean>,scroll:R
  watch(scroll,cancelDrag,{flush:'sync'})
  onMounted(()=>{window.addEventListener('pointerdown',resetClick,true);window.addEventListener('click',click,true)})
  onUnmounted(()=>{cancelDrag();rows.clear();elements.clear();window.removeEventListener('pointerdown',resetClick,true);window.removeEventListener('click',click,true)})
- return {preview,start,registerRow,cancelDrag}
+ return {preview,start,startEntries,registerRow,cancelDrag}
 }

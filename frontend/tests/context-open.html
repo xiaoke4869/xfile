@@ -15,10 +15,12 @@ const calls=[],opened=[]
 let failOpen=false
 setTransport({async call(object,method,windowName,request){
  if(object!==0)return
+ if(request.methodName?.endsWith('.RecordSystemLog'))return
  const name=request.methodName.split('.').pop(),path=request.args[0];calls.push({name,path})
  if(name==='Home')return {home:'/context',locations:[]}
  if(name==='Tasks')return []
  if(name==='List'){if(path===denied.path)throw new Error('没有读取权限');return listing[path]||[]}
+ if(name==='ReadTextFileForOpen')return null
  if(name==='OpenFile'){if(failOpen)throw new Error('默认应用无法打开');opened.push(path);return}
  throw new Error('不应调用：'+name)
 }})
@@ -28,8 +30,9 @@ const assert=(condition,message)=>{if(!condition)throw new Error(message)}
 const flush=async()=>{for(let i=0;i<16;i++)await nextTick()}
 const row=path=>[...document.querySelectorAll('tbody tr')].find(r=>r.querySelector('input')?.getAttribute('aria-label')==='选择 '+path.split('/').pop())
 const menu=()=>document.querySelector('.file-context-menu')
-const action=label=>[...menu()?.querySelectorAll('button')||[]].find(b=>b.textContent.trim()===label)
+const action=label=>[...document.querySelectorAll('.file-context-menu button')].find(b=>b.textContent.trim()===label)
 const context=async(path)=>{(path?row(path):document.querySelector('.file-panel')).dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:innerWidth-4,clientY:innerHeight-4}));await flush()}
+const systemOpen=async()=>{action('打开').click();await flush();assert(!action('打开方式')&&action('内置文本编辑器')&&action('系统默认应用'),'打开子菜单层级错误');action('系统默认应用').click();await flush()}
 const close=async()=>{menu()?.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await flush()}
 try{
  await flush();await context(folder.path)
@@ -44,11 +47,11 @@ try{
  await context(file.path)
  assert(menu().querySelector('button')===action('打开')&&!action('进入'),'文件菜单首项不是打开')
  const initialCenter=state.centerRevision
- action('打开').click();await flush()
+ await systemOpen()
  assert(opened.at(-1)===file.path&&state.path==='/context'&&!menu(),'文件打开路径改变或误导航')
  assert(state.centerRevision===initialCenter&&!state.centerOperation&&!state.tasks.length,'只读打开创建了任务或日志')
  document.querySelector('[aria-label="展开 资料 目录"]').click();await flush()
- await context(nestedFile.path);action('打开').click();await flush()
+ await context(nestedFile.path);await systemOpen()
  assert(opened.at(-1)===nestedFile.path,'展开层级文件不能打开')
  await context(nestedFolder.path);action('进入').click();await flush()
  assert(state.path===nestedFolder.path,'展开层级目录不能进入')
@@ -67,10 +70,10 @@ try{
  assert(!menu(),'链接仍可打开右键菜单')
  await context(file.path)
  menu().dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));await flush()
- assert(document.activeElement===action('显示简介'),'菜单方向键回归')
+ assert(document.activeElement===action('显示简介'),'菜单方向键未聚焦显示简介')
  menu().dispatchEvent(new KeyboardEvent('keydown',{key:'Home',bubbles:true}));await flush()
  assert(document.activeElement===action('打开'),'Home 无法返回首项')
- await close();failOpen=true;await context(file.path);action('打开').click();await flush()
+ await close();failOpen=true;await context(file.path);await systemOpen()
  assert(!menu()&&state.path==='/context'&&document.querySelector('.toast-container').textContent.includes('默认应用无法打开'),'打开失败未提示或改变目录')
  await context(denied.path);action('进入').click();await flush()
  assert(!menu()&&state.path==='/context'&&document.querySelector('.toast-container').textContent.includes('没有读取权限'),'进入失败未提示或丢失原目录')
@@ -81,7 +84,7 @@ try{
  assert(opened.at(-1)===file.path,'双击文件打开回归')
  row(folder.path).dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));await flush()
  assert(state.path===folder.path,'双击目录进入回归')
- assert(calls.every(c=>['Home','Tasks','List','OpenFile'].includes(c.name))&&!state.tasks.length,'进入/打开调用了写入接口')
+ assert(calls.every(c=>['Home','Tasks','List','ReadTextFileForOpen','OpenFile'].includes(c.name))&&!state.tasks.length,'进入/打开调用了写入接口')
  window.contextOpenResult={passed:true,opened:opened.length}
  document.title='PASS · 右键进入与打开检查'
 }catch(error){window.contextOpenResult={passed:false,error:String(error)};document.title='FAIL · '+error.message;console.error(error)}

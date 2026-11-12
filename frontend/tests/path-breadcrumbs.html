@@ -13,6 +13,7 @@ const entries=Array.from({length:122},(_,i)=>({name:'目录'+i,path:initial+'/�
 setTransport({async call(object,method,windowName,request){
  if(object===1){copied=request.text;return}
  if(object!==0)return
+ if(request.methodName?.endsWith('.RecordSystemLog'))return
  const name=request.methodName.split('.').pop()
  if(name==='Home')return {home:initial,locations:[]}
  if(name==='Tasks')return []

@@ -1,4 +1,5 @@
-:root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:#1d1d1f;background:#f5f5f5;font-size:13px;font-synthesis:none;font-weight:400;--accent:#007aff;--line:#dedede;--muted:#767676;--panel:#fff;--radius:6px}
+@import './panels.css';
+:root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:#1d1d1f;background:#f5f5f5;font-size:13px;font-synthesis:none;font-weight:400;--accent:#007aff;--line:#dedede;--muted:#767676;--focus-ring:#767676;--panel:#fff;--radius:6px}
 .window-drag-region{display:none}
 /* The native macOS material sits beneath the transparent WebView. */
 :root.native-mac,.native-mac body,.native-mac #app,.native-mac .app-shell{background:transparent}
@@ -78,7 +79,7 @@
 .about-repository{display:inline-flex;align-items:center;gap:7px;min-height:28px;padding:3px 7px;border-radius:5px;color:inherit;text-decoration:none;transition:color .15s,background .15s}
 .about-repository svg{width:15px;height:15px;flex-shrink:0}
 .about-repository:hover{color:var(--accent);background:#00000006;text-decoration:underline;text-underline-offset:3px}
-.about-repository:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.about-repository:focus-visible{outline-offset:3px}
 .about-dialog .about-link-error{margin-top:8px;font-size:11px;color:#ae5450}
 
 .operation-dialog,.merge-result-dialog{width:560px;max-width:calc(100vw - 32px);max-height:80dvh;overflow:auto}
@@ -109,3 +110,8 @@
 .file-drag-preview{position:fixed;z-index:150;pointer-events:none;display:flex;align-items:center;gap:9px;max-width:240px;padding:9px 13px;border:1px solid #b9cdec;border-radius:8px;background:#f5f9fff2;color:#3d639e;box-shadow:0 5px 18px #20345426;font-size:12px;white-space:nowrap}
 .file-drag-preview.invalid{background:#fafafaf2;border-color:#d8dde5;color:#7c8797}
 @media(prefers-reduced-motion:reduce){.drop-group .file-drag-icon>.file-icon{transition:none}}
+
+.structure-refresh{margin-top:16px}.structure-hint{margin-top:12px;font-size:11px;color:var(--muted)}
+
+/* Keep pointer focus quiet; keyboard users get one consistent neutral ring. */
+:root.keyboard-navigation :is(input,textarea,select,button,[tabindex]):focus-visible{outline:1px solid var(--focus-ring);outline-offset:-2px}

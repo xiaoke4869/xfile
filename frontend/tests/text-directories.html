@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="UTF-8"><title>文本创建目录交互检查</title></head>
+<body><div id="app"></div>
+<!-- Start Vite and open this page. Mock transport never writes to the filesystem. -->
+<script type="module">
+import { setTransport } from '@wailsio/runtime'
+window.webkit={messageHandlers:{external:{postMessage(){}}}}
+const calls=[],unhandled=[]
+const entry=path=>({path,name:path.split('/').pop(),dir:true,link:false,size:0,modified:0})
+const items=[{relative:'项目甲',depth:0},{relative:'项目甲/01_需求资料',depth:1},{relative:'项目甲/02_原始素材',depth:1},{relative:'项目甲/02_原始素材/图片',depth:2}]
+let created=false
+addEventListener('unhandledrejection',event=>{unhandled.push(String(event.reason));document.body.dataset.unhandled=String(unhandled.length)})
+setTransport({async call(object,method,windowName,request){
+ if(object!==0)return
+ const name=request.methodName.split('.').pop(),args=request.args;calls.push({name,args})
+ document.body.dataset.createCalls=String(calls.filter(call=>call.name==='CreateTextDirectories').length)
+ if(name==='PreviewTextDirectories')document.body.dataset.previewText=args[1]
+ if(name==='CreateTextDirectories')document.body.dataset.createArgs=JSON.stringify(args)
+ if(name==='RecordSystemLog')return
+ if(name==='Home')return {home:'/text',locations:[{name:'测试目录',path:'/text'}]}
+ if(name==='Tasks')return []
+ if(name==='List')return args[0]==='/text'?[entry('/text/target'),...(created?[entry('/text/项目甲')]:[])]:[]
+ if(name==='EntryInfo')return entry(args[0])
+ if(name==='DirectoryText')return 'text\n├── target\n└── 项目甲\n    └── 资料\n'
+ if(name==='ExportDirectoryText'){document.body.dataset.exportCalls=String(calls.filter(call=>call.name==='ExportDirectoryText').length);return '/text/目录结构.txt'}
+ if(name==='PreviewTextDirectories'){
+  if(args[1]==='slow'){await new Promise(resolve=>setTimeout(resolve,1400));throw new Error('过期响应')}
+  const conflict=args[1].includes('conflict'),invalid=args[1].includes('..')
+  return {id:'preview:'+args.join(':'),directory:args[0],items:items.map((item,index)=>({...item,path:args[0]+'/'+item.relative,line:index+1,existing:index===0,error:conflict&&index===1?'同名文件占位':''})),issues:invalid?['第 1 行：不能使用上级路径']:conflict?['第 2 行：同名文件占位']:[],create:3,existing:1}
+ }
+ if(name==='CreateTextDirectories'){
+  if(args[1].includes('fail'))throw new Error('创建位置只读，未创建目录')
+  await new Promise(resolve=>setTimeout(resolve,300));created=true
+  return {items:items.slice(1).map(item=>({source:args[0],target:args[0]+'/'+item.relative,error:''}))}
+ }
+ throw new Error('意外接口：'+name)
+}})
+window.directoryFixture={calls,unhandled}
+await import('../src/main.ts')
+</script></body></html>

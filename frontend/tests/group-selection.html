@@ -16,6 +16,7 @@ addEventListener('unhandledrejection',e=>unhandled.push(String(e.reason)))
 const publish=task=>window._wails.dispatchWailsEvent({name:'xfile:operation',data:task})
 setTransport({async call(object,method,windowName,data){
  if(object!==0)return
+ if(data.methodName?.endsWith('.RecordSystemLog'))return
  const name=data.methodName.split('.').pop(),args=data.args;calls.push({name,args})
  if(name==='Home')return {home:'/group',locations:[]}
  if(name==='Tasks')return [...logs]
@@ -30,6 +31,7 @@ setTransport({async call(object,method,windowName,data){
   return new Promise((resolve,reject)=>{request={paths:[...args[0]],directory:args[1],task,resolve,reject};pending.push(request)})
  }
  if(name==='InspectTask')return logs.find(task=>task.id===args[0])
+ if(name==='ReadTextFileForOpen')return null
  if(name==='OpenFile')return
  throw new Error('意外接口：'+name)
 }})
@@ -98,7 +100,7 @@ try{
  await reset();await start(initial.slice(2,4));folder=await finish(initial[3].path)
  assert(state.selected[0].path===folder&&listing.some(e=>e.path===initial[3].path)&&!listing.some(e=>e.path===initial[2].path),'部分失败丢失来源或取消成功结果')
  await state.inspectTask(state.centerOperation);await flush()
- assert(document.querySelector('.operation-dialog').textContent.includes('permission denied')&&state.centerOperation.status==='partial_failed','部分失败详情不在任务中心')
+ assert(document.querySelector('.operation-dialog').textContent.includes('没有操作权限')&&state.centerOperation.status==='partial_failed','部分失败详情不在任务中心')
  document.querySelector('[aria-label="关闭操作结果"]').click();await new Promise(requestAnimationFrame)
 
  await reset();failCreate=true;await start(initial.slice(2,4));await finish()

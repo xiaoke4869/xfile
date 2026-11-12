@@ -1,4 +1,5 @@
 export interface Entry {path:string;name:string;dir:boolean;size:number;modified:number;link:boolean}
+export interface TextFile {path:string;content:string;version:string}
 export interface SizeTask {path:string;status:'queued'|'running'|'succeeded'|'failed';bytes:number;files:number;folders:number;error:string}
 export interface Source {path:string;depth:number}
 export interface Config {mode?:string;duplicate?:string;sources:Source[];target:string;prefix:boolean;rule:string;separator:string;length:number;pattern:string;unmatched:string;strict:boolean}
@@ -14,3 +15,10 @@ export interface OperationResult {items:OperationItem[]}
 export interface GroupEntriesResult extends OperationResult {folder:string}
 export interface RenameConfig {mode:'single'|'replace'|'add'|'format';name:string;find:string;replace:string;text:string;format:string;position:'before'|'after';start:number}
 export interface RenamePreview {items:OperationItem[];total:number;changed:number;issues:string[]}
+export interface DirectoryCreationPlan {id:string;directory:string;items:{path:string;relative:string;line:number;depth:number;existing:boolean;error:string}[];issues:string[];create:number;existing:number}
+
+export interface ArchiveConfig {source:string;target:string;primary:string;secondary:string;dateGranularity:string;recursive:boolean;hidden:boolean;duplicate:string}
+export interface ArchivePlan {id:string;config:ArchiveConfig;files:Move[];existing:Entry[];excluded:string[];issues:string[];bytes:number;renamed:number}
+
+export interface ArchiveTypeCategory {name:string;extensions:string}
+export interface ArchiveTypeRules {categories:ArchiveTypeCategory[];other:string;noExtension:string}

@@ -15,10 +15,12 @@ const children=[child,entry(folder.path+'/nested.txt')],grandchild=entry(child.p
 const calls=[]
 setTransport({async call(object,method,windowName,request){
  if(object!==0)return
+ if(request.methodName?.endsWith('.RecordSystemLog'))return
  const name=request.methodName.split('.').pop(),path=request.args[0];calls.push({name,path})
  if(name==='Home')return {home:'/marquee',locations:[]}
  if(name==='Tasks')return []
  if(name==='List')return path==='/marquee'?roots:path===folder.path?children:path===child.path?[grandchild]:[]
+ if(name==='ReadTextFileForOpen')return null
  if(name==='OpenFile')return
  throw new Error('不应调用：'+name)
 }})

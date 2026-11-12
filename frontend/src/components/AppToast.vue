@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { friendlyError } from '../errors'
 import { vScrollbars } from '../scrollbars'
 import { nextTick,onMounted,onUnmounted,ref,watch } from 'vue'
 import { Check,Warning,Close } from '@element-plus/icons-vue'
@@ -29,6 +30,7 @@ function dismiss(id:number){
 }
 function show(message:string,type:ToastType='success'){
  if(!message.trim())return
+ if(type==='error')message=friendlyError(message)
  syncLayer()
  const id=++nextId
  messages.value.push({id,message,type})

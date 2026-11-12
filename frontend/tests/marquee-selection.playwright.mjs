@@ -123,7 +123,7 @@ export default async function(page){
  const label=await row(0).locator('.file-label').boundingBox()
  await begin({x:label.x+2,y:label.y+label.height/2},{x:label.x+60,y:label.y+80})
  assert(!(await snapshot()).box,'文件名被用作框选起点');await end()
- const noWrites=await page.evaluate(()=>window.marqueeFixture.calls.every(c=>['Home','Tasks','List','OpenFile'].includes(c.name))&&!window.marqueeFixture.state.tasks.length)
+ const noWrites=await page.evaluate(()=>window.marqueeFixture.calls.every(c=>['Home','Tasks','List','ReadTextFileForOpen','OpenFile'].includes(c.name))&&!window.marqueeFixture.state.tasks.length)
  assert(noWrites,'框选产生了写入、任务或日志')
  await clear();await page.setViewportSize({width:1000,height:680});await frame()
  const small0=await point(0),small4=await point(4)

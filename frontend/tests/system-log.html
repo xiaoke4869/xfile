@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="UTF-8"><title>友好错误与系统日志检查</title></head>
+<body><div id="app"></div><script type="module">
+import {setTransport} from '@wailsio/runtime'
+window.webkit={messageHandlers:{external:{postMessage(){}}}}
+const logs=[],calls=[]
+let mode='success',held,release
+const raw='RuntimeError: open /Users/mico/Downloads/temp/result-20261104/合成的文件夹: no such file or directory'
+setTransport({async call(object,method,windowName,request){
+ if(object!==0)return
+ const name=request.methodName.split('.').pop(),args=request.args
+ if(name==='RecordSystemLog'){logs.push(args);return}
+ calls.push(name)
+ if(name==='Home')return {home:'/home',locations:[]}
+ if(name==='Tasks'||name==='List'&&args[0]==='/home')return []
+ if(name==='EntryInfo'||name==='List')throw new Error(raw)
+ if(name==='OpenSystemLogs'){
+  if(mode==='hold')await new Promise(resolve=>{release=resolve;held=true})
+  if(mode==='failure')throw new Error('RuntimeError: open C:\\Users\\用户\\日志: Access is denied.')
+  return
+ }
+ throw new Error('unexpected '+name)
+}})
+await import('../src/main.ts')
+const app=document.querySelector('#app').__vue_app__,state=app._instance.setupState
+window.logFixture={app,state,logs,calls,raw,setMode(value){mode=value},release(){release?.()},get held(){return held}}
+</script></body></html>

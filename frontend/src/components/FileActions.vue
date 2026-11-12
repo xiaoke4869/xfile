@@ -1,23 +1,28 @@
 <script setup lang="ts">
+import { friendlyError } from '../errors'
 import { vScrollbars } from '../scrollbars'
-import { nextTick,onUnmounted,ref,watch } from 'vue'
-import { CopyDocument,Delete,FolderOpened,DocumentCopy,EditPen,Plus,Document,TopRight,Refresh } from '@element-plus/icons-vue'
+import { computed,nextTick,onUnmounted,ref,watch } from 'vue'
+import { CopyDocument,Delete,FolderOpened,DocumentCopy,EditPen,Plus,Document,TopRight,Refresh,ArrowRight } from '@element-plus/icons-vue'
 import { api } from '../api'
-import { base } from '../format'
+import { base,parent } from '../format'
 import { dropSources } from '../file-drag'
 import MoveDirectoryPicker from './MoveDirectoryPicker.vue'
 import RenameDialog from './RenameDialog.vue'
-import type { Entry,OperationResult,GroupEntriesResult } from '../types'
+import TextEditor from './TextEditor.vue'
+import type { Entry,OperationResult,GroupEntriesResult,TextFile } from '../types'
 
 const props=defineProps<{selected:Entry[];directory:string;running:boolean;active:boolean;loading?:boolean;paneId?:number}>()
-const emit=defineEmits<{busy:[value:boolean];refresh:[];changed:[];grouped:[directory:string,folder:string];notice:[message:string];error:[message:string];newFolder:[];info:[];navigate:[path:string]}>()
+const emit=defineEmits<{busy:[value:boolean];refresh:[];changed:[];grouped:[directory:string,folder:string];notice:[message:string];error:[message:string];newFolder:[];info:[];navigate:[path:string];removed:[paths:string[]]}>()
 const clipboard=ref<string[]>([]),menu=ref<HTMLDivElement>(),shown=ref(false),position=ref({left:'0px',top:'0px'})
 const dialog=ref<HTMLDialogElement>(),pending=ref<{kind:'move'|'delete';paths:string[];target:string}|null>(null),working=ref(false)
 const directoryPicker=ref<InstanceType<typeof MoveDirectoryPicker>>()
 const renameDialog=ref<InstanceType<typeof RenameDialog>>()
+const textEditor=ref<InstanceType<typeof TextEditor>>()
+const singleFile=computed(()=>props.selected.length===1&&!props.selected[0]!.dir&&!props.selected[0]!.link)
+const openWithButton=ref<HTMLButtonElement>(),openWithMenu=ref<HTMLDivElement>(),openWithShown=ref(false),openWithPosition=ref({left:'0px',top:'0px'}),opening=ref(false)
 const background=ref(false)
 let origin:HTMLElement|null=null
-function close(restore=false){shown.value=false;if(restore)origin?.focus({preventScroll:true})}
+function close(restore=false){shown.value=false;openWithShown.value=false;if(restore)origin?.focus({preventScroll:true})}
 async function open(event:MouseEvent,emptyArea=false){
  close()
  background.value=emptyArea
@@ -32,7 +37,7 @@ async function open(event:MouseEvent,emptyArea=false){
  position.value={left:`${Math.max(8,Math.min(point.x,innerWidth-box.width-8))}px`,top:`${Math.max(8,Math.min(point.y,innerHeight-box.height-8))}px`}
  menu.value.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({preventScroll:true})
 }
-function outside(event:PointerEvent){if(menu.value&&!menu.value.contains(event.target as Node))close()}
+function outside(event:PointerEvent){if(menu.value&&!menu.value.contains(event.target as Node)&&!openWithMenu.value?.contains(event.target as Node))close()}
 function dismiss(){close()}
 watch(shown,value=>{
  if(value){window.addEventListener('pointerdown',outside);window.addEventListener('resize',dismiss);window.addEventListener('scroll',dismiss,true)}
@@ -42,15 +47,29 @@ function cleanup(){window.removeEventListener('pointerdown',outside);window.remo
 watch(()=>[props.active,props.paneId],()=>{close();dialog.value?.close();directoryPicker.value?.cancel();renameDialog.value?.cancel()})
 watch(()=>props.running,running=>{if(running)close()})
 onUnmounted(cleanup)
-defineExpose({open,dropEntries})
+defineExpose({open,close,openEntry,dropEntries,copyEntries,moveEntries:(entries:Entry[])=>prepare('move',entries),deleteEntries:(entries:Entry[])=>prepare('delete',entries)})
 function keydown(event:KeyboardEvent){
+ const submenu=!!(event.target as HTMLElement).closest('.file-open-with-menu')
+ if(submenu&&(event.key==='ArrowLeft'||event.key==='Escape')){event.preventDefault();openWithShown.value=false;openWithButton.value?.focus({preventScroll:true});return}
+ if(!submenu&&event.key==='ArrowRight'&&event.target===openWithButton.value){event.preventDefault();showOpenWith(true);return}
  if(event.key==='Escape'||event.key==='Tab'){if(event.key==='Escape')event.preventDefault();close(true);return}
- const buttons=Array.from(menu.value?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')||[])
+ const buttons=Array.from((submenu?openWithMenu.value:menu.value)?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')||[])
  const index=buttons.indexOf(document.activeElement as HTMLButtonElement)
  const next=event.key==='ArrowDown'?(index+1)%buttons.length:event.key==='ArrowUp'?(index+buttons.length-1)%buttons.length:event.key==='Home'?0:event.key==='End'?buttons.length-1:-1
  if(next>=0){event.preventDefault();buttons[next]?.focus()}
 }
-function copy(){clipboard.value=props.selected.map(e=>e.path);close(true);emit('notice',`已复制 ${clipboard.value.length} 个项目`)}
+async function showOpenWith(focus=false){
+ if(!singleFile.value||!shown.value)return
+ openWithShown.value=true;await nextTick()
+ if(!shown.value||!openWithMenu.value||!openWithButton.value||!menu.value)return
+ const root=menu.value.getBoundingClientRect(),button=openWithButton.value.getBoundingClientRect(),box=openWithMenu.value.getBoundingClientRect()
+ const left=root.right+box.width+4<=innerWidth-8?root.right+4:root.left-box.width-4
+ openWithPosition.value={left:`${Math.max(8,Math.min(left,innerWidth-box.width-8))}px`,top:`${Math.max(8,Math.min(button.top,innerHeight-box.height-8))}px`}
+ if(focus)openWithMenu.value.querySelector<HTMLButtonElement>('button')?.focus({preventScroll:true})
+}
+function menuHover(event:PointerEvent){if(!(event.target as HTMLElement).closest('[aria-controls="file-open-with"]'))openWithShown.value=false}
+function copyEntries(entries:Entry[]){if(props.running)return;clipboard.value=entries.map(e=>e.path);close(true);emit('notice',`已复制 ${clipboard.value.length} 个项目`)}
+function copy(){copyEntries(props.selected)}
 function refresh(){
  if(!background.value||!props.directory||props.running||props.loading||!props.active)return
  close(true);emit('refresh')
@@ -60,9 +79,26 @@ async function openSelected(){
  close(true)
  if(!entry||entry.link||background.value||props.running||!props.active)return
  if(entry.dir){emit('navigate',entry.path);return}
- try{await api('OpenFile',entry.path)}catch(error){emit('error','打开文件失败：'+String(error))}
+ await openEntry(entry)
 }
+async function openEntry(entry:Entry,mode:'default'|'system'|'editor'='default'){
+ if(entry.dir||entry.link||props.running||props.loading||!props.active||opening.value)return
+ close(shown.value);opening.value=true
+ try{
+  if(mode==='system'){await api('OpenFile',entry.path);return}
+  if(mode==='editor'){await textEditor.value?.open(parent(entry.path),entry.path);return}
+  const file=await api<TextFile|null>('ReadTextFileForOpen',entry.path)
+  if(file)await textEditor.value?.open(parent(entry.path),entry.path,file)
+  else await api('OpenFile',entry.path)
+ }catch(error){emit('error','打开文件失败：'+friendlyError(error))}finally{opening.value=false}
+}
+function openWith(mode:'system'|'editor'){const entry=props.selected.length===1?props.selected[0]:undefined;if(entry)void openEntry(entry,mode)}
 function rename(){close(true);if(props.selected.length&&!props.running)renameDialog.value?.open(props.selected)}
+function newText(){
+ if(props.running||props.loading||!props.active||!props.directory)return
+ const directory=props.directory
+ close(true);textEditor.value?.open(directory)
+}
 async function groupSelected(){
  if(props.running||working.value||!props.active||background.value||!props.directory||props.selected.length<2||props.selected.some(entry=>entry.link))return
  await groupFiles(props.selected.map(entry=>entry.path))
@@ -85,29 +121,34 @@ async function groupFiles(paths:string[],target=''){
   forgetMoved(successful.map(item=>item.source))
   if(failed.length)emit('error',`${failed.length} 个项目移动失败，请在任务中心查看详情`)
   else emit('notice',`已将 ${successful.length} 个项目移入 ${base(folder)}`)
- }catch(error){emit('error',String(error))}
+ }catch(error){emit('error',friendlyError(error))}
  finally{working.value=false;emit('busy',false);emit('grouped',directory,folder)}
 }
 function renamed(result:OperationResult){
  const successful=result.items.filter(i=>!i.error&&i.source!==i.target),failed=result.items.filter(i=>i.error)
  forgetMoved(successful.map(i=>i.source))
  if(successful.length)emit('notice',`已重命名 ${successful.length} 个项目`)
- if(failed.length)emit('error',failed.map(i=>`${base(i.source)}：${i.error}`).join('\n'))
+ if(failed.length)emit('error',failed.map(i=>`${base(i.source)}：${friendlyError(i.error)}`).join('\n'))
  emit('changed')
 }
-async function prepare(kind:'move'|'delete'){
- const paths=props.selected.map(e=>e.path);close(true)
+function textSaved(source:string,target:string){
+ if(source&&source!==target)forgetMoved([source])
+ emit('changed')
+}
+async function prepare(kind:'move'|'delete',entries:Entry[]=props.selected){
+ const paths=entries.map(e=>e.path);close(true)
  if(!paths.length||props.running)return
  try{
   if(kind==='move'){await directoryPicker.value?.open(props.directory,paths);return}
   pending.value={kind,paths,target:''};await nextTick();dialog.value?.showModal()
- }catch(e){emit('error',String(e))}
+ }catch(e){emit('error',friendlyError(e))}
 }
 async function selectMoveTarget(target:string,paths:string[]){
  if(props.running||!props.active)return
  pending.value={kind:'move',paths,target};await nextTick();dialog.value?.showModal()
 }
 function forgetMoved(paths:string[]){
+ emit('removed',paths)
  const normalized=(p:string)=>p.replace(/\\/g,'/').replace(/\/+$/,'')
  clipboard.value=clipboard.value.filter(p=>!paths.some(source=>normalized(p)===normalized(source)||normalized(p).startsWith(normalized(source)+'/')))
 }
@@ -119,8 +160,8 @@ async function perform(kind:'copy'|'move'|'delete',paths:string[],target:string)
   const successful=result.items.filter(i=>!i.error),failed=result.items.filter(i=>i.error)
   if(kind!=='copy')forgetMoved(successful.map(i=>i.source))
   if(successful.length)emit('notice',`${kind==='copy'?'已粘贴':kind==='move'?'已移动':'已移入废纸篓或回收站'} ${successful.length} 个项目`)
-  if(failed.length)emit('error',failed.map(i=>`${base(i.source)}：${i.error}`).join('\n'))
- }catch(e){emit('error',String(e))}
+  if(failed.length)emit('error',failed.map(i=>`${base(i.source)}：${friendlyError(i.error)}`).join('\n'))
+ }catch(e){emit('error',friendlyError(e))}
  finally{working.value=false;emit('busy',false);emit('changed')}
 }
 function confirm(){const action=pending.value;if(action)perform(action.kind,action.paths,action.target)}
@@ -129,19 +170,21 @@ function paste(){const paths=[...clipboard.value],target=props.directory;if(path
 
 <template>
  <Teleport to="body">
-  <div v-if="shown" ref="menu" class="file-context-menu" :style="position" role="menu" aria-label="文件操作" @keydown="keydown" @contextmenu.prevent>
+  <div v-if="shown" ref="menu" class="file-context-menu" :style="position" role="menu" aria-label="文件操作" @keydown="keydown" @pointerover="menuHover" @contextmenu.prevent>
    <div class="context-caption">{{background?'当前目录':`已选 ${selected.length} 个项目`}}</div>
    <template v-if="background">
     <button role="menuitem" @click="close(true);emit('newFolder')"><Plus/>新建文件夹</button>
+    <button role="menuitem" :disabled="loading" @click="newText"><Document/>新建文本文件</button>
     <button role="menuitem" @click="close(true);emit('info')"><Document/>查看简介</button>
     <div class="context-separator" role="separator"></div>
     <button role="menuitem" disabled><CopyDocument/>复制</button>
     <button role="menuitem" disabled><FolderOpened/>移动</button>
-    <button role="menuitem" disabled><DocumentCopy/>粘贴</button>
+    <button role="menuitem" :disabled="!clipboard.length||!directory||working||loading" @click="paste"><DocumentCopy/>粘贴</button>
    </template>
    <template v-else>
    <template v-if="selected.length">
-    <button v-if="selected.length===1&&!selected[0]!.link" role="menuitem" @click="openSelected"><FolderOpened v-if="selected[0]!.dir"/><TopRight v-else/>{{selected[0]!.dir?'进入':'打开'}}</button>
+    <button v-if="selected.length===1&&selected[0]!.dir&&!selected[0]!.link" role="menuitem" @click="openSelected"><FolderOpened/>进入</button>
+    <button v-if="singleFile" ref="openWithButton" role="menuitem" aria-haspopup="menu" :aria-expanded="openWithShown" aria-controls="file-open-with" :disabled="loading||opening" @pointerenter="showOpenWith()" @click="showOpenWith(true)"><TopRight/>打开<span><ArrowRight/></span></button>
     <button v-if="selected.length>1" role="menuitem" :disabled="!directory||working||selected.some(entry=>entry.link)" @click="groupSelected"><Plus/>用所选项目新建文件夹（{{selected.length}}个项目）</button>
     <button role="menuitem" @click="close(true);emit('info')"><Document/>显示简介</button>
     <div class="context-separator" role="separator"></div>
@@ -158,9 +201,14 @@ function paste(){const paths=[...clipboard.value],target=props.directory;if(path
    <div class="context-separator" role="separator"></div>
    <button role="menuitem" :disabled="!background||!directory||running||loading" @click="refresh"><Refresh/>刷新</button>
   </div>
+  <div v-if="shown&&openWithShown" id="file-open-with" ref="openWithMenu" class="file-context-menu file-open-with-menu" :style="openWithPosition" role="menu" aria-label="打开方式" @keydown="keydown" @contextmenu.prevent>
+   <button role="menuitem" @click="openWith('editor')"><EditPen/>内置文本编辑器</button>
+   <button role="menuitem" @click="openWith('system')"><TopRight/>系统默认应用</button>
+  </div>
  </Teleport>
  <MoveDirectoryPicker ref="directoryPicker" @select="selectMoveTarget"/>
  <RenameDialog ref="renameDialog" :running="running" @busy="working=$event;emit('busy',$event)" @complete="renamed"/>
+ <TextEditor ref="textEditor" :running="running" @busy="working=$event;emit('busy',$event)" @saved="textSaved"/>
  <dialog v-scrollbars ref="dialog" class="confirm-dialog" @close="pending=null">
   <template v-if="pending">
    <div class="dialog-icon"><Delete v-if="pending.kind==='delete'"/><FolderOpened v-else/></div>

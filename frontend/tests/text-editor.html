@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><title>文本编辑检查</title></head>
+<body><div id="app"></div>
+<!-- Start Vite, then run text-editor.playwright.mjs. No real filesystem writes. -->
+<script type="module">
+import { setTransport } from '@wailsio/runtime'
+window.webkit={messageHandlers:{external:{postMessage(){}}}}
+const entry=(path,dir=false,link=false)=>({path,name:path.split('/').pop(),dir,link,size:10,modified:0})
+const entries=[entry('/text/已有文件.txt'),entry('/text/other.md'),entry('/text/binary.txt'),entry('/text/folder',true),entry('/text/link.txt',false,true),entry('/text/empty',true),entry('/text/folder/nested.TXT')]
+const files=new Map([['/text/已有文件.txt',{path:'/text/已有文件.txt',content:'原内容\n第二行',version:'1'}],['/text/other.md',{path:'/text/other.md',content:'# Markdown',version:'md'}],['/text/folder/nested.TXT',{path:'/text/folder/nested.TXT',content:'子目录文本',version:'2'}]])
+const calls=[],unhandled=[]
+let sequence=2,hold=false,pending,fail='',systemFail=''
+addEventListener('unhandledrejection',event=>unhandled.push(String(event.reason)))
+setTransport({async call(object,method,windowName,request){
+ if(object!==0)return
+ if(request.methodName?.endsWith('.RecordSystemLog'))return
+ const name=request.methodName.split('.').pop(),args=request.args;calls.push({name,args})
+ if(name==='Home')return {home:'/text',locations:[]}
+ if(name==='Tasks')return []
+ if(name==='List')return entries.filter(e=>e.path.slice(0,e.path.lastIndexOf('/'))===args[0])
+ if(name==='OpenFile'){if(systemFail)throw new Error(systemFail);return}
+ if(name==='ReadTextFile'||name==='ReadTextFileForOpen'){
+  if(fail)throw new Error(fail)
+  if(args[0]==='/text/binary.txt'){if(name==='ReadTextFileForOpen')return null;throw new Error('仅支持 UTF-8 纯文本')}
+  const file=files.get(args[0]);if(!file)throw new Error('文件不存在');return {...file}
+ }
+ if(name==='CreateTextFile'||name==='SaveTextFileNamed'){
+  if(hold)await new Promise(resolve=>pending=resolve)
+  if(fail)throw new Error(fail)
+  const path=name==='CreateTextFile'?args[0]+'/'+args[1]:args[0].slice(0,args[0].lastIndexOf('/'))+'/'+args[1],content=args[2]
+  if(/[\\/<>:"|?*]/.test(args[1])||!args[1])throw new Error('请输入有效的文本文件名')
+  if(name==='CreateTextFile'){
+   if(entries.some(e=>e.path===path))throw new Error('同名项目已存在，请修改文件名')
+   if(/[\\/<>:"|?*]/.test(args[1]))throw new Error('请输入有效的文本文件名')
+   entries.push(entry(path))
+  }else{
+   if(files.get(args[0])?.version!==args[3])throw new Error('文件已被其他程序修改')
+   if(path!==args[0]){
+    if(entries.some(e=>e.path===path))throw new Error('同名项目已存在，请修改文件名')
+    files.delete(args[0]);entries.splice(entries.findIndex(e=>e.path===args[0]),1,entry(path))
+   }
+  }
+  const file={path,content,version:String(++sequence)};files.set(path,file);return {...file}
+ }
+ throw new Error('意外接口：'+name)
+}})
+await import('../src/main.ts')
+const state=document.querySelector('#app').__vue_app__._instance.setupState
+window.textFixture={state,entries,files,calls,unhandled,setFail(value){fail=value},setSystemFail(value){systemFail=value},hold(){hold=true},release(){hold=false;pending?.();pending=undefined}}
+</script></body></html>

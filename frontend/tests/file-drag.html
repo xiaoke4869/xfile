@@ -17,6 +17,7 @@ const children=dir=>listing.filter(e=>e.path.slice(0,e.path.lastIndexOf('/'))===
 addEventListener('unhandledrejection',event=>unhandled.push(String(event.reason)))
 setTransport({async call(object,method,windowName,data){
  if(object!==0)return
+ if(data.methodName?.endsWith('.RecordSystemLog'))return
  const name=data.methodName.split('.').pop(),args=data.args;calls.push({name,args})
  if(name==='Home')return {home:'/drag',locations:[{name:'系统目录',path:'/system'}]}
  if(name==='Tasks')return [...logs]
@@ -29,12 +30,13 @@ setTransport({async call(object,method,windowName,data){
   if(args[0]==='/drag'||args[0]==='/')return {...entry(''),path:args[0],name:args[0]==='/'?'/':'drag',dir:true}
   const found=listing.find(e=>e.path===args[0]);if(!found)throw new Error('文件不存在');return found
  }
+ if(name==='ReadTextFileForOpen')return null
  if(name==='OpenFile')return
  if(name==='InspectTask')return logs.find(task=>task.id===args[0])
- if(name==='TransferEntries'||name==='GroupFiles'){
+ if(name==='TransferEntries'||name==='GroupFiles'||name==='DeleteEntries'){
   if(request)throw new Error('重复操作')
   const paths=name==='GroupFiles'?[...args[0],args[1]]:[...args[0]]
-  const task={id:'drag-'+calls.length,operation:name==='GroupFiles'?'group':'move',status:'running',total:paths.length,moved:0,phase:'正在处理',started:'2026-11-06T14:00:00+08:00'}
+  const task={id:'drag-'+calls.length,operation:name==='GroupFiles'?'group':name==='DeleteEntries'?'delete':args[2]?'move':'copy',status:'running',total:paths.length,moved:0,phase:'正在处理',started:'2026-11-06T14:00:00+08:00'}
   logs.unshift(task);publish(task)
   return new Promise((resolve,reject)=>{request={name,args,paths,task,resolve,reject}})
  }
@@ -59,8 +61,13 @@ async function finish(failure=''){
   listing.push({...entry(''),name:folder.split('/').pop(),path:folder,dir:true});target=folder
  }
  const sources=job.paths.filter(source=>!job.paths.some(other=>other!==source&&source.startsWith(other+'/')))
- const items=sources.map(source=>({source,target:target+'/'+source.split('/').pop(),error:source===failure?'permission denied':''}))
- for(const item of items.filter(i=>!i.error))listing=listing.map(e=>e.path===item.source||e.path.startsWith(item.source+'/')?{...e,path:item.target+e.path.slice(item.source.length)}:e)
+ const items=sources.map(source=>({source,target:job.name==='DeleteEntries'?'':target+'/'+source.split('/').pop(),error:source===failure?'permission denied':''}))
+ for(const item of items.filter(i=>!i.error)){
+  const matches=e=>e.path===item.source||e.path.startsWith(item.source+'/')
+  if(job.name==='DeleteEntries')listing=listing.filter(e=>!matches(e))
+  else if(job.name==='TransferEntries'&&!job.args[2])listing.push(...listing.filter(matches).map(e=>({...e,path:item.target+e.path.slice(item.source.length)})))
+  else listing=listing.map(e=>matches(e)?{...e,path:item.target+e.path.slice(item.source.length)}:e)
+ }
  const task={...job.task,status:failure?'partial_failed':'succeeded',moved:items.filter(i=>!i.error).length,total:items.length,items}
  logs[0]=task;publish(task);job.resolve(job.name==='GroupFiles'?{folder,items}:{items});await flush();return folder
 }

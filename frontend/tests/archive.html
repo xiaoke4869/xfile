@@ -1,0 +1,92 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><title>按属性归档交互检查</title></head><body><div id="app"></div>
+<script type="module">
+import {setTransport} from '@wailsio/runtime'
+window.webkit={messageHandlers:{external:{postMessage(){}}}}
+const calls=[],unhandled=[],logs=[]
+const entry=(path,dir=true)=>({path,name:path.split('/').pop(),dir,link:false,size:8,modified:0})
+const fixture={calls,unhandled,logs,mode:'success',slow:false,started:0,task:null,cancelled:[]}
+window.archiveFixture=fixture
+const defaults={categories:[
+ {name:'图片',extensions:'.jpg .jpeg .png .gif .webp .heic .heif .bmp .tif .tiff .svg .avif .raw .dng'},
+ {name:'视频',extensions:'.mp4 .mov .mkv .avi .wmv .webm .m4v .flv .mpeg .mpg'},
+ {name:'音频',extensions:'.mp3 .wav .flac .aac .m4a .ogg .opus .aiff .wma'},
+ {name:'文档',extensions:'.pdf .txt .md .doc .docx .xls .xlsx .ppt .pptx .csv .rtf .odt .ods .odp .epub'},
+ {name:'压缩包',extensions:'.zip .rar .7z .gz .bz2 .xz .tar .tgz .zst'}],other:'其他',noExtension:'无扩展名'}
+const settingsKey='xfile.test.archive-types'
+const rules=()=>JSON.parse(localStorage.getItem(settingsKey)||JSON.stringify(defaults))
+fixture.rules=rules
+
+addEventListener('unhandledrejection',event=>unhandled.push(String(event.reason)))
+setTransport({async call(object,method,windowName,request){
+ if(object!==0)return
+ const name=request.methodName.split('.').pop(),args=request.args;calls.push({name,args})
+ if(name==='RecordSystemLog')return
+ if(name==='ArchiveTypeRules'){
+  if(fixture.readError)throw new Error('文件类型配置读取失败，原配置已保留')
+  if(!localStorage.getItem(settingsKey))localStorage.setItem(settingsKey,JSON.stringify(defaults))
+  return rules()
+ }
+ if(name==='SaveArchiveTypeRules'){
+  if(fixture.saveError)throw new Error('保存失败，原配置已保留')
+  const rule=args[0],seen=new Map(),names=new Set([rule.other,rule.noExtension].map(name=>name.toLowerCase()))
+  for(const category of rule.categories){
+   if(!category.name||/[\\/]/.test(category.name))throw new Error('分类目录名称无效')
+   if(names.has(category.name.toLowerCase()))throw new Error('分类目录名称重复')
+   names.add(category.name.toLowerCase())
+   const normalized=[]
+   for(let ext of category.extensions.split(/[\s,，]+/).filter(Boolean)){
+    ext=ext.toLowerCase();if(!ext.startsWith('.'))ext='.'+ext
+    if(seen.has(ext)){if(seen.get(ext)!==category.name)throw new Error('后缀 '+ext+' 同时属于多个分类');continue}
+    seen.set(ext,category.name);normalized.push(ext)
+   }
+   if(!normalized.length)throw new Error('请至少填写一个后缀')
+   category.extensions=normalized.join(' ')
+  }
+  await new Promise(resolve=>setTimeout(resolve,fixture.saveDelay||200))
+  localStorage.setItem(settingsKey,JSON.stringify(rule));return rule
+ }
+ if(name==='ClearTasks'){logs.splice(0);return}
+ if(name==='Home')return {home:'/archive',locations:[{name:'测试目录',path:'/archive'}]}
+ if(name==='Tasks')return logs
+ if(name==='List')return args[0]==='/archive'?[entry('/archive/target'),entry('/archive/a.jpg',false)]:[]
+ if(name==='EntryInfo')return entry(args[0])
+ if(name==='CancelArchivePreview'){fixture.cancelled.push(args[0]);return}
+ if(name==='PreviewArchiveWithRevision'){
+  const c=args[0]
+  if(c.target.endsWith('/limit'))throw new Error('归档扫描超过 10000 个文件及目录，请选择更小的目录或关闭递归')
+  if(c.target.endsWith('/timeout'))throw new Error('归档扫描超过 30 秒，请选择更小的目录或关闭递归')
+  if(c.target.endsWith('/many-issues')){
+   const files=Array.from({length:10000},(_,i)=>({source:c.source+`/d${i}/same.txt`,target:c.target+'/文档/same.txt',relative:'文档/same.txt',size:8,modified:0,renamed:false}))
+   return {id:JSON.stringify(c),config:c,files,existing:[],excluded:[],issues:files.map(f=>'目标重名：'+f.source),bytes:80000,renamed:0}
+  }
+  if(c.target.endsWith('/large')){
+   const files=Array.from({length:9999},(_,i)=>({source:c.source+`/f${String(i).padStart(5,'0')}.txt`,target:c.target+`/文档/f${String(i).padStart(5,'0')}.txt`,relative:`文档/f${String(i).padStart(5,'0')}.txt`,size:8,modified:0,renamed:false}))
+   return {id:JSON.stringify(c),config:c,files,existing:[],excluded:[],issues:[],bytes:files.length*8,renamed:0}
+  }
+  if(c.target.endsWith('/many-excluded'))return {id:JSON.stringify(c),config:c,files:[],existing:[],excluded:Array.from({length:10000},(_,i)=>c.source+`/.hidden-${String(i).padStart(5,'0')}`),issues:[],bytes:0,renamed:0}
+  if(c.target.endsWith('/slow')){await new Promise(resolve=>setTimeout(resolve,1400));throw new Error('过期响应')}
+  if(c.target.endsWith('/error'))throw new Error('目录不可读取')
+  const group=c.primary==='date'?'2026-11':c.primary==='size'?'小于1MiB':rules().categories.find(category=>category.extensions.split(' ').includes('.jpg'))?.name||rules().other
+  const relative=group+(c.secondary?'/2026-11':'')+'/a.jpg'
+  return {id:JSON.stringify(c),config:c,files:[{source:c.source+'/a.jpg',target:c.target+'/'+relative,relative,size:8,modified:0,renamed:c.duplicate==='suffix'}],existing:[],excluded:c.hidden?[]:[c.source+'/.hidden（隐藏项目）'],issues:c.target.endsWith('/conflict')?['归档目录被文件占用']:[],bytes:8,renamed:c.duplicate==='suffix'?1:0}
+ }
+ if(name==='StartArchive'){
+  const c=args[0];if(args[1]!==JSON.stringify(c))throw new Error('预览不匹配')
+  if(fixture.mode==='stale')throw new Error('归档计划已变化，请重新预览')
+  fixture.started=Date.now()
+  fixture.task={id:'archive-'+fixture.started,operation:'archive',status:'running',phase:'正在归档',moved:0,total:1,bytes:8,doneBytes:0,copyBytes:0,current:c.source+'/a.jpg',directory:'/logs/archive',started:new Date().toISOString(),items:[{source:c.source+'/a.jpg',target:c.target+'/图片/a.jpg',error:''}],states:[]}
+  return {...fixture.task,items:undefined}
+ }
+ if(name==='ArchiveTask'){
+  if(fixture.task.status==='running'&&Date.now()-fixture.started>900&&fixture.mode!=='hold'){
+   fixture.task.status=fixture.mode==='partial'?'partial_failed':'succeeded';fixture.task.moved=fixture.mode==='partial'?0:1
+   if(fixture.mode==='partial')fixture.task.items[0].error='目标已被占用，来源保留'
+  }
+  return {...fixture.task,items:undefined}
+ }
+ if(name==='Cancel'){fixture.task.status='cancelled';fixture.task.items[0].error='已取消，未执行';return}
+ if(name==='InspectTask'){logs.splice(0,logs.length,fixture.task);return fixture.task}
+ throw new Error('意外接口：'+name)
+}})
+await import('../src/main.ts')
+</script></body></html>

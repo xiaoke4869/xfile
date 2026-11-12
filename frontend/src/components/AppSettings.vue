@@ -1,26 +1,44 @@
 <script setup lang="ts">
 import { vScrollbars } from '../scrollbars'
 import { nextTick,onMounted,onUnmounted,ref,useId } from 'vue'
-import { ArrowDown,Close,InfoFilled,Setting } from '@element-plus/icons-vue'
+import { ArrowDown,Close,Document,InfoFilled,Setting } from '@element-plus/icons-vue'
 import { Browser } from '@wailsio/runtime'
-import { native } from '../api'
+import { api,native } from '../api'
+import { friendlyError } from '../errors'
+import { recordSystemLog } from '../system-log'
 import { version } from '../../package.json'
 import appIcon from '../../../build/appicon.png'
 
 const id=useId(),menu=ref<HTMLElement>(),trigger=ref<HTMLButtonElement>(),item=ref<HTMLButtonElement>(),about=ref<HTMLDialogElement>(),opened=ref(false)
 const repository='https://github.com/xiaoke4869/xfile',linkError=ref('')
+const emit=defineEmits<{error:[message:string]}>()
+const openingLogs=ref(false)
 function dismiss(event:PointerEvent){if(!menu.value?.contains(event.target as Node))opened.value=false}
 async function openMenu(){opened.value=true;await nextTick();item.value?.focus()}
 function menuKeys(event:KeyboardEvent){
  if(event.key==='Escape'){event.preventDefault();event.stopPropagation();opened.value=false;trigger.value?.focus()}
  else if(event.key==='Tab')opened.value=false
- else if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();openMenu()}
+ else if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){
+  event.preventDefault()
+  if(!opened.value){void openMenu();return}
+  const items=[...menu.value!.querySelectorAll<HTMLButtonElement>('[role=menuitem]:not(:disabled)')]
+  const index=items.indexOf(document.activeElement as HTMLButtonElement)
+  const target=event.key==='Home'?0:event.key==='End'?items.length-1:(index+(event.key==='ArrowUp'?-1:1)+items.length)%items.length
+  items[target]?.focus()
+ }
+}
+async function openLogs(){
+ if(openingLogs.value)return
+ opened.value=false;openingLogs.value=true
+ try{await api('OpenSystemLogs')}
+ catch(error){emit('error',friendlyError(error))}
+ finally{openingLogs.value=false;trigger.value?.focus()}
 }
 function showAbout(){opened.value=false;linkError.value='';about.value?.showModal()}
 async function openRepository(event:MouseEvent){
  if(!native)return
  event.preventDefault();linkError.value=''
- try{await Browser.OpenURL(repository)}catch{linkError.value='无法打开浏览器，请复制链接后访问。'}
+ try{await Browser.OpenURL(repository)}catch(error){recordSystemLog('error','Browser.OpenURL',error);linkError.value='无法打开浏览器，请复制链接后访问。'}
 }
 onMounted(()=>window.addEventListener('pointerdown',dismiss))
 onUnmounted(()=>window.removeEventListener('pointerdown',dismiss))
@@ -31,6 +49,7 @@ onUnmounted(()=>window.removeEventListener('pointerdown',dismiss))
   <button ref="trigger" class="menu-trigger settings-trigger" aria-haspopup="menu" :aria-expanded="opened" :aria-controls="`${id}-menu`" @click="opened=!opened"><Setting/><span>设置</span><ArrowDown/></button>
   <div v-if="opened" :id="`${id}-menu`" class="toolbar-menu-popup" role="menu" aria-label="设置菜单">
    <button ref="item" role="menuitem" @click="showAbout"><InfoFilled/>关于 XFile</button>
+   <button role="menuitem" :disabled="openingLogs" @click="openLogs"><Document/>系统日志</button>
   </div>
  </div>
  <dialog v-scrollbars ref="about" class="confirm-dialog about-dialog" :aria-labelledby="`${id}-title`" @close="trigger?.focus()">

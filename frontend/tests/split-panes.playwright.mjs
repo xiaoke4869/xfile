@@ -15,7 +15,8 @@ export default async function(page,origin='http://127.0.0.1:5173'){
  }
  const select=async(index,paths)=>{await page.evaluate(({index,paths})=>{const f=window.dragFixture;f.state.panes[index].selected=paths.map(path=>f.listing.find(e=>e.path===path))},{index,paths});await frame()}
  const point=async(index,path)=>{const bounds=await row(index,path).locator('.file-label').boundingBox();assert(bounds,'找不到项目 '+path);return {x:bounds.x+Math.min(12,bounds.width/2),y:bounds.y+bounds.height/2}}
- const blank=async index=>{const bounds=await panel(index).locator('.table-scroll').boundingBox();return {x:bounds.x+bounds.width*.6,y:bounds.y+bounds.height-60}}
+ // Keep directory drops outside the file station's expanding bottom-right target.
+ const blank=async index=>{const bounds=await panel(index).locator('.table-scroll').boundingBox();return {x:bounds.x+32,y:bounds.y+bounds.height-60}}
  const begin=async(index,path,to)=>{const from=await point(index,path);await page.mouse.move(from.x,from.y);await page.mouse.down();await page.mouse.move(to.x,to.y,{steps:8});await frame()}
  const release=async()=>{await page.mouse.up();await frame()}
  const request=()=>page.evaluate(()=>{const r=window.dragFixture.request;return r?{name:r.name,args:r.args,paths:r.paths}:null})

@@ -71,7 +71,8 @@ export default async function(page,origin='http://127.0.0.1:5173'){
  checks.push('展开层级目标、嵌套新目录自动展示并选中、父子混选')
 
  const moveTo=async(source,to)=>{const from=await point(source);await page.mouse.move(from.x,from.y);await page.mouse.down();await page.mouse.move(to.x,to.y,{steps:6});await frame()}
- const blankPoint=async()=>{const box=await page.locator('.table-scroll').boundingBox();return {x:box.x+box.width*.6,y:box.y+box.height-40}}
+ // Keep ordinary directory drops outside the enlarged bottom-right collection circle.
+ const blankPoint=async()=>{const box=await page.locator('.table-scroll').boundingBox();return {x:box.x+box.width*.2,y:box.y+box.height-40}}
  const compact=async()=>{await reset();await page.evaluate(()=>window.dragFixture.compact());await page.getByRole('button',{name:'展开 00-target',exact:true}).click();await frame()}
  const receiver=folder+'/receiver.txt',sub=folder+'/sub'
  for(const paths of [[receiver],[receiver,sub],[receiver,sub,a]]){
@@ -157,7 +158,7 @@ export default async function(page,origin='http://127.0.0.1:5173'){
  await reset();await choose([a,b]);await begin(a,c);await release();nested=await finish(b)
  assert(await page.evaluate(b=>window.dragFixture.listing.some(e=>e.path===b)&&window.dragFixture.state.centerOperation.status==='partial_failed',b),'部分失败未保留来源或状态')
  await page.evaluate(()=>window.dragFixture.state.inspectTask(window.dragFixture.state.centerOperation));await frame()
- assert((await page.locator('.operation-dialog').textContent()).includes('permission denied'),'失败详情缺失')
+ assert((await page.locator('.operation-dialog').textContent()).includes('没有操作权限'),'失败详情缺失')
  await page.getByRole('button',{name:'关闭操作结果',exact:true}).click()
  await reset();await choose([a]);await begin(a,c);await release();await finish('create')
  assert(await page.evaluate(()=>window.dragFixture.listing.some(e=>e.path==='/drag/10-a.txt')&&window.dragFixture.listing.some(e=>e.path==='/drag/12-c.txt')),'创建失败改变来源')

@@ -12,6 +12,7 @@ const storageKey='xfile.recentDirectories',saved=localStorage.getItem(storageKey
 localStorage.setItem(storageKey,JSON.stringify(['/old','/old','',null,...Array.from({length:52},(_,i)=>'/saved/'+i)]))
 setTransport({async call(object,method,windowName,request){
  if(object!==0)return
+ if(request.methodName?.endsWith('.RecordSystemLog'))return
  const name=request.methodName.split('.').pop(),path=request.args[0]
  if(name==='Home')return {home:'/home',locations:[]}
  if(name==='Tasks')return []

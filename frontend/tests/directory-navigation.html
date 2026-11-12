@@ -14,6 +14,7 @@ const directories={'/home':[entry('/home/资料 目录'),entry('/home/file.txt',
 const calls=[]
 setTransport({async call(object,method,windowName,request){
  if(object!==0)return
+ if(request.methodName?.endsWith('.RecordSystemLog'))return
  const name=request.methodName.split('.').pop(),target=request.args[0];calls.push({name,target})
  if(name==='Home')return {home:'/home',locations:[{name:'主目录',path:'/home'}]}
  if(name==='Tasks')return []
@@ -61,7 +62,7 @@ try{
  assert(document.activeElement===input&&input.value===state.path&&input.selectionEnd===input.value.length,'跳转输入未聚焦并选中当前路径')
  await submit('   ')
  assert(button(dialog,'跳转').disabled,'空白路径仍可提交')
- for(const [target,error] of [['/missing','目录不存在'],['/home/file.txt','不能跳转到文件'],['/denied','没有读取权限']]){
+ for(const [target,error] of [['/missing','文件夹不存在'],['/home/file.txt','不能跳转到文件'],['/denied','没有读取权限']]){
   await submit(target)
   assert(dialog.open&&dialog.querySelector('[role=alert]').textContent.includes(error),'错误未在弹窗展示：'+target)
   assert(state.path==='/home/资料 目录','失败跳转改变当前目录')

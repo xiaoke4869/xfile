@@ -13,6 +13,7 @@ const calls=[],copied=[]
 setTransport({async call(object,method,windowName,data){
  if(object===1&&method===0){copied.push(data.text);return}
  if(object!==0)return
+ if(data.methodName?.endsWith('.RecordSystemLog'))return
  const name=data.methodName.split('.').pop();calls.push(name)
  if(name==='Home')return {home:'/paths',locations:[]}
  if(name==='List')return []

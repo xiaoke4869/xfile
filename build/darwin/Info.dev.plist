@@ -22,7 +22,7 @@
         <key>LSMinimumSystemVersion</key>
             <string>12.0.0</string>
         <key>NSHighResolutionCapable</key>
-            <string>true</string>
+            <true/>
         <key>NSHumanReadableCopyright</key>
             <string>© 2026, XFile</string>
         <key>NSAppTransportSecurity</key>

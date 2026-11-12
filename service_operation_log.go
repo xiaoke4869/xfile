@@ -36,7 +36,7 @@ func (s *FileService) fileOperation(kind string, paths []string, target string, 
 	s.fileOperationID = t.ID
 	s.mu.Unlock()
 	s.publishFileTask(t)
-	defer func() { s.publishFileTask(t) }()
+	defer func() { s.publishFileTask(t); s.recordTaskErrors(t) }()
 	result, operationErr := run()
 	if len(result.Items) > 0 {
 		t.Items = result.Items
