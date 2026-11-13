@@ -11,17 +11,18 @@ import { version } from '../package.json'
 
 const assert=(condition,message)=>{if(!condition)throw new Error(message)}
 const state=document.querySelector('#app').__vue_app__._instance.setupState
-const saved=localStorage.getItem('xfile.sidebarWidth'),originalWidth=state.sidebarWidth
+const saved=localStorage.getItem('xfile.sidebarWidth'),savedHidden=localStorage.getItem('xfile.sidebarHidden'),originalWidth=state.sidebarWidth,originalHidden=state.sidebarHidden
 const separator=document.querySelector('.sidebar-resizer')
 const key=async value=>{separator.dispatchEvent(new KeyboardEvent('keydown',{key:value,bubbles:true}));await nextTick()}
 try{
+ state.sidebarHidden=false
  state.locations=[{name:'测试目录',path:'/window-check'}];state.favorites=['/window-check/favorite']
  await nextTick()
  assert(!document.querySelector('.brand'),'左上角仍显示 Logo')
  await key('Home')
  const sidebar=document.querySelector('.sidebar').getBoundingClientRect()
  assert(sidebar.width===Number(separator.getAttribute('aria-valuemin')),'侧栏未缩小到最小宽度')
- assert(document.querySelector('.app-shell').classList.contains('sidebar-compact'),'窄侧栏未切换为图标模式')
+ assert(sidebar.width===180&&!document.querySelector('.app-shell').classList.contains('sidebar-compact'),'侧栏下限错误或仍存在图标栏模式')
  for(const button of document.querySelectorAll('.sidebar .nav-item')){
   const icon=button.querySelector('svg,img').getBoundingClientRect()
   assert(icon.width>0&&icon.left>=sidebar.left&&icon.right<=sidebar.right,'窄侧栏图标被裁切')
@@ -33,6 +34,14 @@ try{
  await key('ArrowLeft')
  assert(document.querySelector('.sidebar').getBoundingClientRect().width<widest,'键盘无法调整宽度')
  assert(Number(localStorage.getItem('xfile.sidebarWidth'))===document.querySelector('.sidebar').getBoundingClientRect().width,'侧栏宽度未保存')
+ const toggle=document.querySelector('.sidebar-toggle'),expandedWidth=state.sidebarWidth,toggleLeft=toggle.getBoundingClientRect().left
+ toggle.click();await nextTick()
+ assert(state.sidebarHidden&&getComputedStyle(document.querySelector('.sidebar')).display==='none','侧栏未隐藏')
+ assert(document.querySelector('main').getBoundingClientRect().left===0,'隐藏后主内容未铺满')
+ assert(toggle.getAttribute('aria-expanded')==='false'&&toggle.getAttribute('aria-label')==='显示侧边栏'&&toggle.getBoundingClientRect().left===toggleLeft,'隐藏后按钮状态或位置错误')
+ assert(localStorage.getItem('xfile.sidebarHidden')==='true'&&document.activeElement===toggle,'隐藏状态未保存或按钮丢失焦点')
+ toggle.click();await nextTick()
+ assert(!state.sidebarHidden&&state.sidebarWidth===expandedWidth&&toggle.getAttribute('aria-expanded')==='true','侧栏恢复宽度或状态错误')
  const trigger=document.querySelector('.settings-trigger')
  trigger.click();await nextTick()
  document.querySelector('.app-settings [role=menuitem]').click();await nextTick()
@@ -56,7 +65,9 @@ try{
  console.error(error)
 }finally{
  state.sidebarWidth=originalWidth
+ state.sidebarHidden=originalHidden
  if(saved===null)localStorage.removeItem('xfile.sidebarWidth');else localStorage.setItem('xfile.sidebarWidth',saved)
+ if(savedHidden===null)localStorage.removeItem('xfile.sidebarHidden');else localStorage.setItem('xfile.sidebarHidden',savedHidden)
 }
 </script>
 </body>

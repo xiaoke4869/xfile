@@ -8,6 +8,14 @@ import { nextTick } from 'vue'
 const state=document.querySelector('#app').__vue_app__._instance.setupState
 const assert=(value,message)=>{if(!value)throw new Error(message)}
 const flush=async()=>{for(let i=0;i<15;i++)await nextTick();await new Promise(requestAnimationFrame)}
+const waitForLeave=()=>new Promise((resolve,reject)=>{
+ const observer=new MutationObserver(()=>{
+  const toast=document.querySelector('.toast-leave-active')
+  if(toast){observer.disconnect();clearTimeout(timeout);resolve(toast)}
+ })
+ const timeout=setTimeout(()=>{observer.disconnect();reject(new Error('提示没有进入退出动画'))},4500)
+ observer.observe(document.querySelector('.toast-container'),{attributes:true,attributeFilter:['class'],subtree:true})
+})
 let copied=''
 Object.defineProperty(navigator,'clipboard',{configurable:true,value:{async writeText(text){copied=text}}})
 const above=()=>{
@@ -28,12 +36,24 @@ try{
  assert(document.querySelector('.toast-layer').closest('dialog')===jumpInput.closest('dialog'),'后打开的弹窗仍遮挡提示')
  assert(document.activeElement===jumpInput,'切换提示层抢了输入焦点')
  above()
- const close=document.querySelector('.toast-close'),rect=close.getBoundingClientRect()
- assert(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)?.closest('.toast-close')===close,'弹窗上的提示关闭按钮不可交互')
- close.click();await new Promise(resolve=>setTimeout(resolve,220));await flush()
- assert(!document.querySelector('.app-toast'),'手动关闭提示失败')
+ assert(!document.querySelector('.app-toast button'),'紧凑胶囊仍有关闭按钮')
+ const success=document.querySelector('.toast-success'),successStyle=getComputedStyle(success)
+ assert(successStyle.backgroundColor==='rgb(255, 255, 255)'&&successStyle.color==='rgb(41, 43, 48)','提示未采用白底深色文字')
+ assert(successStyle.borderRadius==='24px'&&successStyle.boxShadow!=='none','胶囊圆角或阴影缺失')
+ assert(success.querySelector('svg path[fill="currentColor"]')&&getComputedStyle(success.querySelector('svg')).color==='rgb(50, 180, 74)','成功提示未使用绿色实心图标')
+ const leaving=await waitForLeave()
+ await new Promise(resolve=>setTimeout(resolve,60))
+ const leavingStyle=getComputedStyle(leaving),offset=new DOMMatrix(leavingStyle.transform).m42
+ assert(document.querySelector('.toast-layer').matches(':popover-open'),'最后一条退出动画被提前隐藏')
+ assert(Number(leavingStyle.opacity)>0&&Number(leavingStyle.opacity)<1&&offset<0&&offset>-5,'退出没有同时上移和淡出')
+ assert(document.activeElement===jumpInput,'退出动画抢了输入焦点')
+ await new Promise(resolve=>setTimeout(resolve,220));await flush()
+ assert(!document.querySelector('.app-toast')&&!document.querySelector('.toast-layer').matches(':popover-open'),'退出后提示浮层没有清理')
  state.showToast('完成一项');state.showToast('失败说明','error');await flush()
  assert(document.querySelectorAll('.app-toast').length===2,'多条提示被覆盖')
+ const error=document.querySelector('.toast-error'),errorStyle=getComputedStyle(error)
+ assert(error.getAttribute('role')==='alert'&&errorStyle.backgroundColor==='rgb(255, 255, 255)'&&errorStyle.color==='rgb(41, 43, 48)','失败提示的语义或白底深色文字失效')
+ assert(error.querySelector('svg path[fill="currentColor"]')&&getComputedStyle(error.querySelector('svg')).color==='rgb(237, 67, 55)','失败提示未使用红色实心图标')
  assert(document.activeElement===jumpInput,'多个提示抢了输入焦点')
  above()
  await new Promise(resolve=>setTimeout(resolve,3250));await flush()

@@ -31,7 +31,7 @@ export default async function run(page){
  assert(!(await pageRoot().textContent()).includes('过期响应')&&!(await execute().isDisabled()),'旧响应覆盖新预览')
  await page.evaluate(()=>archiveFixture.mode='stale');await execute().click();await page.getByRole('button',{name:'确认归档',exact:true}).click()
  await page.getByRole('alert').filter({hasText:'归档计划已变化'}).waitFor();assert(await execute().isDisabled(),'过期后仍可执行')
- await page.getByRole('button',{name:'重新预览',exact:true}).click();await ready()
+ await page.getByRole('button',{name:'刷新预览',exact:true}).click();await ready()
  checks.push('冲突阻止、切离页面与迟到响应、过期计划及重新预览')
  await page.evaluate(()=>archiveFixture.mode='success');await execute().click();await page.getByRole('button',{name:'确认归档',exact:true}).click()
  await page.getByRole('button',{name:'取消归档',exact:true}).waitFor()

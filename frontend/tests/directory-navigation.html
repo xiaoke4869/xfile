@@ -45,7 +45,7 @@ try{
  assert(document.querySelector('[aria-label="分屏"]')&&!document.querySelector('[aria-label="打开目录"]'),'右上角未替换为分屏按钮')
  assert([...document.querySelectorAll('.browser-toolbar .menu-trigger')].map(b=>b.textContent).join(',')==='文件,功能,操作,查看','菜单名称错误')
  await menu('功能')
- for(const label of ['归并目录','递归提取文件','查看目录结构'])assert(button(document.querySelector('[role=menu]'),label),'功能菜单缺少 '+label)
+ for(const label of ['归并目录','递归提取文件','导出目录结构'])assert(button(document.querySelector('[role=menu]'),label),'功能菜单缺少 '+label)
  await state.chooseBrowse();await flush()
  let picker=document.querySelector('.directory-picker[open]')
  assert(picker?.querySelector('h2').textContent==='打开目录','未使用项目目录选择器')

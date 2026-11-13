@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed,nextTick,onMounted,onUnmounted,ref,watch } from 'vue'
-import { Box,Close,CopyDocument,Delete,Document,Files,FolderOpened } from '@element-plus/icons-vue'
+import { Box,Close,Files } from '@element-plus/icons-vue'
 import { vScrollbars } from '../scrollbars'
 import { useMarqueeSelection } from '../marquee-selection'
 import type { DragPreview } from '../file-drag'
@@ -9,7 +9,7 @@ import FileIcon from './FileIcon.vue'
 
 const props=defineProps<{entries:Entry[];running:boolean;dragPreview?:DragPreview}>()
 const emit=defineEmits<{
- open:[];clear:[];copy:[entries:Entry[]];move:[entries:Entry[]];delete:[entries:Entry[]];info:[entries:Entry[]];
+ open:[];clear:[];copy:[entries:Entry[]];copyPath:[path:string];move:[entries:Entry[]];remove:[entries:Entry[]];delete:[entries:Entry[]];info:[entries:Entry[]];
  dragStart:[event:PointerEvent,entries:Entry[],element:HTMLElement];cancelDrag:[];
 }>()
 const opened=ref(false),selected=ref<Entry[]>([]),panel=ref<HTMLElement>(),trigger=ref<HTMLButtonElement>(),menu=ref<HTMLElement>()
@@ -98,12 +98,14 @@ async function context(event:MouseEvent,entry?:Entry){
  if(rect)menuPosition.value={left:`${Math.max(8,Math.min(event.clientX,innerWidth-rect.width-8))}px`,top:`${Math.max(8,Math.min(event.clientY,innerHeight-rect.height-8))}px`}
  menu.value?.querySelector<HTMLButtonElement>('button')?.focus({preventScroll:true})
 }
-function action(kind:'copy'|'move'|'delete'|'info'){
+function action(kind:'copy'|'copyPath'|'move'|'remove'|'delete'|'info'){
  const entries=[...selected.value];menuPosition.value=undefined
  if(!entries.length||props.running)return
  panel.value?.focus({preventScroll:true})
  if(kind==='copy')emit('copy',entries)
+ else if(kind==='copyPath')emit('copyPath',entries.map(entry=>entry.path).join('\n'))
  else if(kind==='move')emit('move',entries)
+ else if(kind==='remove')emit('remove',entries)
  else if(kind==='delete')emit('delete',entries)
  else emit('info',entries)
 }
@@ -163,10 +165,14 @@ defineExpose({hit,close})
   </Transition>
   <Transition name="station-menu">
    <div v-if="menuPosition" ref="menu" class="file-context-menu station-context-menu" :style="menuPosition" role="menu" aria-label="中转站文件操作" @keydown.stop="menuKeys" @contextmenu.prevent>
-    <button role="menuitem" @click="action('copy')"><CopyDocument/>复制</button>
-    <button role="menuitem" @click="action('move')"><FolderOpened/>移动<span>选择目标目录…</span></button>
-    <button role="menuitem" class="danger-action" @click="action('delete')"><Delete/>删除<span>移入回收站</span></button>
-    <button role="menuitem" @click="action('info')"><Document/>查看简介</button>
+    <button role="menuitem" @click="action('info')">查看简介</button>
+    <button role="menuitem" @click="action('copyPath')">复制路径</button>
+    <div class="context-separator" role="separator"></div>
+    <button role="menuitem" @click="action('copy')">复制</button>
+    <button role="menuitem" @click="action('move')">移动<span class="context-hint">选择目标目录…</span></button>
+    <button role="menuitem" class="danger-action" @click="action('delete')">删除<span class="context-hint">移入回收站</span></button>
+    <div class="context-separator" role="separator"></div>
+    <button role="menuitem" @click="action('remove')"><Close/>移除<span class="context-hint">移出中转站</span></button>
    </div>
   </Transition>
  </Teleport>

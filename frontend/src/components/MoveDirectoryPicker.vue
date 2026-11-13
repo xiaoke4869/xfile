@@ -8,7 +8,7 @@ import { api } from '../api'
 import { base,parent,pathKey as key } from '../format'
 import type { Entry } from '../types'
 
-const props=withDefaults(defineProps<{purpose?:'move'|'favorite'|'browse'|'create'}>(),{purpose:'move'})
+const props=withDefaults(defineProps<{purpose?:'move'|'favorite'|'browse'|'create'|'select'}>(),{purpose:'move'})
 const titleId=useId()
 const emit=defineEmits<{select:[target:string,sources:string[]]}>()
 const dialog=ref<HTMLDialogElement>(),current=ref(''),pathInput=ref(''),selected=ref(''),sources=ref<string[]>([])
@@ -59,7 +59,7 @@ onUnmounted(invalidate)
 
 <template>
  <dialog ref="dialog" class="confirm-dialog directory-picker" :aria-labelledby="titleId" @close="invalidate" @cancel="invalidate">
-  <header class="picker-header"><div><h2 :id="titleId">{{props.purpose==='favorite'?'收藏目录':props.purpose==='browse'?'打开目录':props.purpose==='create'?'选择创建位置':'选择移动目标'}}</h2><span v-if="props.purpose==='move'">{{sources.length}} 个项目</span></div><button type="button" class="icon-button" aria-label="关闭目录选择" @click="cancel"><Close/></button></header>
+  <header class="picker-header"><div><h2 :id="titleId">{{props.purpose==='favorite'?'收藏目录':props.purpose==='browse'?'打开目录':props.purpose==='create'?'选择创建位置':props.purpose==='select'?'选择目录':'选择移动目标'}}</h2><span v-if="props.purpose==='move'">{{sources.length}} 个项目</span></div><button type="button" class="icon-button" aria-label="关闭目录选择" @click="cancel"><Close/></button></header>
   <div class="picker-toolbar">
    <button type="button" class="icon-button" aria-label="返回上个目录" :disabled="loading||historyIndex<=0" @click="back"><ArrowLeft/></button>
    <button type="button" class="icon-button" aria-label="返回上一级目录" :disabled="loading||!current||key(current)===key(filesystemRoot)" @click="navigate(parent(current))"><ArrowUp/></button>
