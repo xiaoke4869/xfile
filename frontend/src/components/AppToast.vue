@@ -2,7 +2,7 @@
 import { friendlyError } from '../errors'
 import { vScrollbars } from '../scrollbars'
 import { nextTick,onMounted,onUnmounted,ref,watch } from 'vue'
-import { Check,Warning,Close } from '@element-plus/icons-vue'
+import { SuccessFilled,WarningFilled } from '@element-plus/icons-vue'
 
 type ToastType='success'|'error'
 const messages=ref<{id:number;message:string;type:ToastType}[]>([])
@@ -18,9 +18,12 @@ function syncLayer(records:MutationRecord[]=[]){
  for(const dialog of document.querySelectorAll<HTMLDialogElement>('dialog:modal'))if(!modals.includes(dialog))modals.push(dialog)
  host.value=modals.at(-1)||document.body
 }
+function hideEmptyLayer(){
+ if(!messages.value.length&&!layer.value?.querySelector('.app-toast'))layer.value?.hidePopover?.()
+}
 watch([()=>messages.value.length,host],async()=>{
  await nextTick()
- if(!messages.value.length){layer.value?.hidePopover?.();return}
+ if(!messages.value.length&&!layer.value?.querySelector('.app-toast')){hideEmptyLayer();return}
  // Reinsert into the top layer after a newly opened modal; no focus is requested.
  layer.value?.hidePopover?.();layer.value?.showPopover?.()
 })
@@ -44,11 +47,10 @@ defineExpose({show})
 <template>
  <Teleport :to="host||'body'">
   <div ref="layer" class="toast-layer" popover="manual">
-  <TransitionGroup v-scrollbars name="toast" tag="div" class="toast-container" aria-label="系统提示">
+  <TransitionGroup v-scrollbars name="toast" tag="div" class="toast-container" aria-label="系统提示" @after-leave="hideEmptyLayer">
    <div v-for="item in messages" :key="item.id" :class="['app-toast',`toast-${item.type}`]" :role="item.type==='error'?'alert':'status'" aria-atomic="true">
-    <Warning v-if="item.type==='error'" aria-hidden="true"/><Check v-else aria-hidden="true"/>
+    <WarningFilled v-if="item.type==='error'" aria-hidden="true"/><SuccessFilled v-else aria-hidden="true"/>
     <span class="toast-message">{{item.message}}</span>
-    <button type="button" class="icon-button toast-close" aria-label="关闭提示" @click="dismiss(item.id)"><Close/></button>
    </div>
   </TransitionGroup>
   </div>
@@ -58,14 +60,16 @@ defineExpose({show})
 <style scoped>
 .toast-layer{position:fixed;inset:0;margin:0;padding:0;border:0;width:100%;height:100%;max-width:none;max-height:none;background:transparent;overflow:visible;pointer-events:none;z-index:100;color:inherit}
 .toast-layer::backdrop{background:transparent;pointer-events:none}
-.toast-container{position:fixed;z-index:100;top:20px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:10px;width:max-content;max-width:calc(100vw - 32px);max-height:calc(100dvh - 40px);overflow:auto;pointer-events:none;padding:4px}
-.app-toast{display:flex;align-items:flex-start;gap:9px;max-width:min(520px,100%);padding:12px 14px;border:1px solid;border-radius:9px;box-shadow:0 5px 18px #253a601a;font-size:12px;line-height:22px;pointer-events:auto}
-.app-toast>svg{width:18px;height:18px;margin-top:2px}
-.toast-success{background:#edf8f3;border-color:#c9e8d8;color:#287157}
-.toast-error{background:#fff0ef;border-color:#f1ccca;color:#a13f3f}
+.toast-container{position:fixed;z-index:100;top:0;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:10px;width:max-content;max-width:100vw;max-height:100dvh;overflow:auto;pointer-events:none;padding:20px 16px 32px}
+.app-toast{display:flex;align-items:flex-start;gap:8px;max-width:min(320px,100%);padding:10px 18px;border:1px solid #e8eaed;border-radius:24px;background:#fff;color:#292b30;box-shadow:0 5px 18px #29354b18,0 1px 2px #29354b06;font-size:13px;line-height:20px;pointer-events:auto;transform-origin:50% 70%}
+.app-toast>svg{width:18px;height:18px;margin-top:1px;flex-shrink:0}
+.toast-success>svg{color:#32b44a}
+.toast-error>svg{color:#ed4337}
 .toast-message{min-width:0;white-space:pre-line;overflow-wrap:anywhere}
-.toast-close{color:inherit;margin:-2px -4px -2px 4px}
-.toast-close:hover{background:#253a600a;color:inherit}
-.toast-enter-active,.toast-leave-active,.toast-move{transition:opacity .18s,transform .18s}
-.toast-enter-from,.toast-leave-to{opacity:0;transform:translateY(-8px)}
+.toast-enter-active{animation:toast-slide-in .42s cubic-bezier(.16,1,.3,1)}
+.toast-leave-active{transition:opacity .18s ease-in,transform .18s ease-in;pointer-events:none}
+.toast-leave-to{opacity:0;transform:translateY(-5px)}
+.toast-move{transition:transform .18s}
+@keyframes toast-slide-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){.toast-enter-active{animation:none}.toast-leave-active,.toast-move{transition:none}.toast-leave-to{transform:none}}
 </style>

@@ -74,7 +74,11 @@ try{
   assert(action().textContent.trim()===`用所选项目新建文件夹（${selection.length}个项目）`,'多选类型或数量错误')
   const box=menu().getBoundingClientRect()
   assert(box.left>=0&&box.top>=0&&box.right<=innerWidth&&box.bottom<=innerHeight,'新增菜单超出窗口')
-  assert(document.activeElement===action(),'多选首项无法键盘访问')
+  assert(document.activeElement.textContent.trim()==='显示简介','多选首项不是显示简介')
+  menu().dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));await flush()
+  menu().dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));await flush()
+  menu().dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));await flush()
+  assert(document.activeElement===action(),'多选归组无法通过方向键跨分组访问')
   await close()
  }
  await start(initial.slice(0,5))

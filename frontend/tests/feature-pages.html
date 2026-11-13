@@ -1,0 +1,32 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><title>功能页一致性检查</title></head><body><div id="app"></div>
+<script type="module">
+import {setTransport} from '@wailsio/runtime'
+window.webkit={messageHandlers:{external:{postMessage(){}}}}
+const calls=[],unhandled=[],longPath='/feature/'+('很长的目录名称'.repeat(35))
+const entry=path=>({path,name:path.split('/').pop(),dir:true,link:false,size:0,modified:0})
+const directories=['/','/feature','/feature/a','/feature/b','/feature/target','/feature/denied',longPath]
+window.featureFixture={calls,unhandled,longPath}
+addEventListener('unhandledrejection',event=>unhandled.push(String(event.reason)))
+setTransport({async call(object,method,windowName,request){
+ if(object!==0)return
+ const name=request.methodName.split('.').pop(),args=request.args;calls.push({name,args})
+ if(name==='RecordSystemLog')return
+ if(name==='Home')return {home:'/feature',locations:[{name:'测试目录',path:'/feature'}]}
+ if(name==='Tasks')return []
+ if(name==='EntryInfo'){if(!directories.includes(args[0]))throw new Error('目录不存在');return entry(args[0])}
+ if(name==='List'){
+  if(args[0]==='/feature/denied')throw new Error('没有读取权限')
+  if(!directories.includes(args[0]))throw new Error('目录不存在')
+  return directories.filter(path=>path!=='/'&&path.slice(0,path.lastIndexOf('/'))===args[0]).map(entry)
+ }
+ if(name==='ArchiveTypeRules')return {categories:[{name:'文档',extensions:'.txt'}],other:'其他',noExtension:'无扩展名'}
+ if(name==='CancelArchivePreview')return
+ if(name==='PreviewArchiveWithRevision')return {id:JSON.stringify(args[0]),config:args[0],files:[],existing:[],excluded:[],issues:[],bytes:0,renamed:0}
+ if(name==='Preview')return {id:'preview',revision:args[1],config:args[0],files:[],groups:[],existing:[],issues:[],excluded:[],bytes:0,groupCount:0,fileCount:0,existingCount:0,renamedCount:0}
+ if(name==='PreviewTextDirectories')return {id:'text-preview',directory:args[0],items:[{path:args[0]+'/new',relative:'new',line:1,depth:0,existing:false,error:''}],issues:[],create:1,existing:0}
+ if(name==='DirectoryText')return args[0]+'\n└── example.txt\n'
+ throw new Error('此检查不允许写入或调用其他接口：'+name)
+}})
+await import('../src/main.ts')
+window.featureFixture.state=document.querySelector('#app').__vue_app__._instance.setupState
+</script></body></html>

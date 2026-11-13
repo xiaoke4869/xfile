@@ -110,7 +110,8 @@ export default async function(page,origin='http://127.0.0.1:5173'){
  bounds=await source.boundingBox()
  await page.mouse.move(bounds.x+10,bounds.y+bounds.height/2);await page.mouse.down()
  const target=await page.locator('.file-panel').nth(1).locator('.table-scroll').boundingBox()
- await page.mouse.move(target.x+target.width*.7,target.y+target.height-50,{steps:10});await frame()
+ // Keep this directory drop clear of the expanding file station at bottom right.
+ await page.mouse.move(target.x+32,target.y+target.height-60,{steps:10});await frame()
  assert(await page.locator('.drop-current-directory').count()===1,'调整宽度后跨屏落点失败')
  await page.mouse.up();await frame()
  const request=await page.evaluate(()=>{const r=window.dragFixture.request;return r&&{name:r.name,args:r.args,paths:r.paths}})

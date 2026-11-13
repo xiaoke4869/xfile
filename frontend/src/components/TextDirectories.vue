@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed,nextTick,onUnmounted,ref,watch } from 'vue'
-import { ArrowLeft,FolderOpened,Loading,Refresh } from '@element-plus/icons-vue'
+import { FolderOpened,Loading,Refresh } from '@element-plus/icons-vue'
 import { vScrollbars } from '../scrollbars'
 import { api } from '../api'
 import { friendlyError } from '../errors'
@@ -8,6 +8,8 @@ import type { DirectoryCreationPlan,OperationResult } from '../types'
 import FileIcon from './FileIcon.vue'
 import AppSelect from './AppSelect.vue'
 import MoveDirectoryPicker from './MoveDirectoryPicker.vue'
+import DirectoryCard from './DirectoryCard.vue'
+import FeatureHeader from './FeatureHeader.vue'
 
 const props=defineProps<{running:boolean;active:boolean}>()
 const emit=defineEmits<{busy:[value:boolean];changed:[];back:[]}>()
@@ -73,17 +75,17 @@ onUnmounted(invalidate)
 
 <template>
  <div class="text-directories-page" aria-labelledby="text-directories-title">
-  <header class="workspace-header"><button type="button" class="icon-button" aria-label="返回文件浏览" :disabled="working" @click="back"><ArrowLeft/></button><h1 id="text-directories-title">从文本创建目录</h1><span class="badge neutral">预览阶段不修改文件</span></header>
+  <FeatureHeader title="从文本创建目录" title-id="text-directories-title" :disabled="working" @back="back"/>
   <div class="merge-workspace">
    <section v-scrollbars class="config-panel directory-input" aria-label="目录创建配置">
     <fieldset :disabled="working">
-     <div class="form-section"><h2>创建位置</h2><div class="source-card"><p class="directory-destination" :title="directory">{{directory}}</p><button type="button" class="button small" :disabled="working||running" @click="picker?.open(directory)"><FolderOpened/>选择目录</button></div></div>
+     <div class="form-section"><h2>创建位置</h2><DirectoryCard :path="directory" label="选择目录" :disabled="working||running" @choose="picker?.open(directory)"/></div>
      <div class="form-section"><h2>输入格式</h2><label class="form-label">目录文本格式<AppSelect v-model="format" :options="options" :disabled="working" aria-label="目录文本格式"/></label></div>
      <div class="form-section directory-text-section"><label for="directory-text-input">目录文本</label><textarea id="directory-text-input" ref="input" v-model="text" :disabled="working" :placeholder="placeholder" spellcheck="false" @keydown="tabKey"></textarea><p>{{format==='paths'?'每行一个相对路径，用 / 分隔层级。':'行首每个 Tab 表示一层，Shift+Tab 取消缩进；使用鼠标离开输入区。'}}所有名称均创建为目录；已有目录保留。</p></div>
     </fieldset>
    </section>
    <section class="preview-panel directory-preview" aria-label="目录创建预览" :aria-busy="loading">
-    <div class="preview-heading"><div><h2>结果预览</h2><p :title="directory">{{directory||'请选择创建位置'}}</p></div><button type="button" class="button small" :disabled="working||running||!text.trim()" @click="schedule"><Refresh :class="{spin:loading}"/>重新预览</button></div>
+    <div class="preview-heading"><div><h2>结果预览</h2><p :title="directory">{{directory||'请选择创建位置'}}</p></div><button type="button" class="button small" :disabled="working||running||!text.trim()" @click="schedule"><Refresh :class="{spin:loading}"/>刷新预览</button></div>
     <div class="preview-tabs"><span>目录结构</span><span v-if="loading" class="updating"><Loading class="spin"/>正在更新…</span><span v-else-if="preview&&!error&&!preview.issues.length" class="ready">预览已就绪</span></div>
     <div v-scrollbars v-if="error||preview?.issues.length" class="directory-errors inline-error" role="alert"><p v-if="error">{{error}}</p><p v-for="(issue,index) in preview?.issues||[]" :key="index">{{issue}}</p></div>
     <div v-scrollbars v-if="result" class="directory-results" role="status"><strong>已创建 {{result.items.filter(item=>!item.error).length}} 个目录<span v-if="result.items.some(item=>item.error)">，失败 {{result.items.filter(item=>item.error).length}} 个</span></strong><p v-for="item in result.items.filter(item=>item.error)" :key="item.target">{{item.target}}：{{friendlyError(item.error)}}</p></div>
@@ -94,13 +96,12 @@ onUnmounted(invalidate)
    </section>
   </div>
   <footer class="merge-footer"><div><strong>{{preview?.create??0}}</strong> 个新建目录 <span>·</span> 已有 {{preview?.existing??0}}<small>{{loading?'正在更新预览':result?'创建结果已显示，请核对结果':error||preview?.issues.length?'请先处理预览中的问题':'仅创建目录，不覆盖或删除已有内容'}}</small></div><button type="button" class="button primary" :disabled="!canCreate" @click="create">{{working?'正在创建…':`创建目录${preview?.create?'（'+preview.create+'）':''}`}}</button></footer>
-  <MoveDirectoryPicker ref="picker" purpose="create" @select="chooseDirectory"/>
+  <MoveDirectoryPicker ref="picker" purpose="select" @select="chooseDirectory"/>
  </div>
 </template>
 
 <style scoped>
 .text-directories-page{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}
-.directory-destination{overflow-wrap:anywhere;font-size:11px;margin-bottom:12px;color:var(--muted)}
 .directory-input fieldset{display:flex;flex-direction:column;min-height:100%}.directory-text-section{display:flex;flex-direction:column;flex:1;gap:12px}.directory-text-section>label{font-size:13px;font-weight:650}.directory-text-section textarea{resize:vertical;min-height:220px;flex:1;width:100%;border:1px solid var(--line);border-radius:6px;padding:10px;font:12px/1.8 ui-monospace,SFMono-Regular,Menlo,monospace;tab-size:4;white-space:pre;overflow:auto;background:#fff;color:inherit}.directory-text-section p{font-size:11px;line-height:1.7;color:var(--muted)}
 .preview-tabs>span:first-child{font-size:11px;padding:11px 0;border-bottom:2px solid var(--muted);color:var(--accent)}.directory-preview-scroll{padding:8px 0}.directory-preview-row{display:flex;align-items:center;gap:8px;min-width:max-content;padding:8px 22px;font-size:12px}.directory-preview-row :deep(svg){width:20px;height:20px;flex-shrink:0}.directory-conflict,.directory-conflict small{color:#b34545}
 .directory-errors{display:block;max-height:150px;overflow:auto;flex-shrink:0}.directory-results{max-height:150px;overflow:auto;padding:14px 22px;border-bottom:1px solid var(--line);background:#f6faf7;font-size:12px;flex-shrink:0}.directory-results p{color:#b34545;overflow-wrap:anywhere}.directory-errors p,.directory-results p{margin:4px 0}

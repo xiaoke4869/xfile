@@ -2,7 +2,7 @@
 import { friendlyError } from '../errors'
 import { vScrollbars } from '../scrollbars'
 import { computed,nextTick,onUnmounted,ref,watch } from 'vue'
-import { CopyDocument,Delete,FolderOpened,DocumentCopy,EditPen,Plus,Document,TopRight,Refresh,ArrowRight } from '@element-plus/icons-vue'
+import { Delete,FolderOpened,EditPen,Plus,ArrowRight } from '@element-plus/icons-vue'
 import { api } from '../api'
 import { base,parent } from '../format'
 import { dropSources } from '../file-drag'
@@ -12,7 +12,7 @@ import TextEditor from './TextEditor.vue'
 import type { Entry,OperationResult,GroupEntriesResult,TextFile } from '../types'
 
 const props=defineProps<{selected:Entry[];directory:string;running:boolean;active:boolean;loading?:boolean;paneId?:number}>()
-const emit=defineEmits<{busy:[value:boolean];refresh:[];changed:[];grouped:[directory:string,folder:string];notice:[message:string];error:[message:string];newFolder:[];info:[];navigate:[path:string];removed:[paths:string[]]}>()
+const emit=defineEmits<{busy:[value:boolean];refresh:[];changed:[];grouped:[directory:string,folder:string];notice:[message:string];error:[message:string];newFolder:[];info:[];copyPath:[path:string];navigate:[path:string];removed:[paths:string[]]}>()
 const clipboard=ref<string[]>([]),menu=ref<HTMLDivElement>(),shown=ref(false),position=ref({left:'0px',top:'0px'})
 const dialog=ref<HTMLDialogElement>(),pending=ref<{kind:'move'|'delete';paths:string[];target:string}|null>(null),working=ref(false)
 const directoryPicker=ref<InstanceType<typeof MoveDirectoryPicker>>()
@@ -173,37 +173,40 @@ function paste(){const paths=[...clipboard.value],target=props.directory;if(path
   <div v-if="shown" ref="menu" class="file-context-menu" :style="position" role="menu" aria-label="文件操作" @keydown="keydown" @pointerover="menuHover" @contextmenu.prevent>
    <div class="context-caption">{{background?'当前目录':`已选 ${selected.length} 个项目`}}</div>
    <template v-if="background">
-    <button role="menuitem" @click="close(true);emit('newFolder')"><Plus/>新建文件夹</button>
-    <button role="menuitem" :disabled="loading" @click="newText"><Document/>新建文本文件</button>
-    <button role="menuitem" @click="close(true);emit('info')"><Document/>查看简介</button>
+    <button role="menuitem" @click="close(true);emit('newFolder')">新建文件夹</button>
+    <button role="menuitem" :disabled="loading" @click="newText">新建文本文件</button>
     <div class="context-separator" role="separator"></div>
-    <button role="menuitem" disabled><CopyDocument/>复制</button>
-    <button role="menuitem" disabled><FolderOpened/>移动</button>
-    <button role="menuitem" :disabled="!clipboard.length||!directory||working||loading" @click="paste"><DocumentCopy/>粘贴</button>
+    <button role="menuitem" @click="close(true);emit('info')">查看简介</button>
+    <button role="menuitem" @click="close(true);emit('copyPath',directory)">复制路径</button>
+    <div class="context-separator" role="separator"></div>
+    <button role="menuitem" disabled>复制</button>
+    <button role="menuitem" disabled>移动</button>
+    <button role="menuitem" :disabled="!clipboard.length||!directory||working||loading" @click="paste">粘贴</button>
    </template>
    <template v-else>
    <template v-if="selected.length">
-    <button v-if="selected.length===1&&selected[0]!.dir&&!selected[0]!.link" role="menuitem" @click="openSelected"><FolderOpened/>进入</button>
-    <button v-if="singleFile" ref="openWithButton" role="menuitem" aria-haspopup="menu" :aria-expanded="openWithShown" aria-controls="file-open-with" :disabled="loading||opening" @pointerenter="showOpenWith()" @click="showOpenWith(true)"><TopRight/>打开<span><ArrowRight/></span></button>
-    <button v-if="selected.length>1" role="menuitem" :disabled="!directory||working||selected.some(entry=>entry.link)" @click="groupSelected"><Plus/>用所选项目新建文件夹（{{selected.length}}个项目）</button>
-    <button role="menuitem" @click="close(true);emit('info')"><Document/>显示简介</button>
+    <button v-if="selected.length===1&&selected[0]!.dir&&!selected[0]!.link" role="menuitem" @click="openSelected">进入</button>
+    <button v-if="singleFile" ref="openWithButton" role="menuitem" aria-haspopup="menu" :aria-expanded="openWithShown" aria-controls="file-open-with" :disabled="loading||opening" @pointerenter="showOpenWith()" @click="showOpenWith(true)">打开<ArrowRight class="context-submenu-arrow"/></button>
+    <button role="menuitem" @click="close(true);emit('info')">显示简介</button>
+    <button role="menuitem" @click="close(true);emit('copyPath',selected.map(entry=>entry.path).join('\n'))">复制路径</button>
     <div class="context-separator" role="separator"></div>
-    <button role="menuitem" @click="copy"><CopyDocument/>复制</button>
-    <button role="menuitem" @click="prepare('move')"><FolderOpened/>移动<span>选择目标目录…</span></button>
-    <button role="menuitem" @click="rename"><EditPen/>重命名<span>{{selected.length>1?'批量配置…':'输入名称…'}}</span></button>
-    <button class="danger-action" role="menuitem" @click="prepare('delete')"><Delete/>删除</button>
+    <button role="menuitem" @click="copy">复制</button>
    </template>
-   <template v-if="clipboard.length">
-    <div v-if="selected.length" class="context-separator" role="separator"></div>
-    <button role="menuitem" :disabled="!directory" @click="paste"><DocumentCopy/>粘贴<span>到当前目录 · {{clipboard.length}} 项</span></button>
+   <button v-if="clipboard.length" role="menuitem" :disabled="!directory" @click="paste">粘贴<span class="context-hint">到当前目录 · {{clipboard.length}} 项</span></button>
+   <template v-if="selected.length">
+    <div class="context-separator" role="separator"></div>
+    <button v-if="selected.length>1" role="menuitem" :disabled="!directory||working||selected.some(entry=>entry.link)" @click="groupSelected" :title="`用所选项目新建文件夹（${selected.length}个项目）`"><Plus/><span class="context-label">用所选项目新建文件夹（{{selected.length}}个项目）</span></button>
+    <button role="menuitem" @click="prepare('move')">移动<span class="context-hint">选择目标目录…</span></button>
+    <button role="menuitem" @click="rename">重命名<span class="context-hint">{{selected.length>1?'批量配置…':'输入名称…'}}</span></button>
+    <button class="danger-action" role="menuitem" @click="prepare('delete')">删除</button>
    </template>
    </template>
    <div class="context-separator" role="separator"></div>
-   <button role="menuitem" :disabled="!background||!directory||running||loading" @click="refresh"><Refresh/>刷新</button>
+   <button role="menuitem" :disabled="!background||!directory||running||loading" @click="refresh">刷新</button>
   </div>
   <div v-if="shown&&openWithShown" id="file-open-with" ref="openWithMenu" class="file-context-menu file-open-with-menu" :style="openWithPosition" role="menu" aria-label="打开方式" @keydown="keydown" @contextmenu.prevent>
    <button role="menuitem" @click="openWith('editor')"><EditPen/>内置文本编辑器</button>
-   <button role="menuitem" @click="openWith('system')"><TopRight/>系统默认应用</button>
+   <button role="menuitem" @click="openWith('system')">系统默认应用</button>
   </div>
  </Teleport>
  <MoveDirectoryPicker ref="directoryPicker" @select="selectMoveTarget"/>

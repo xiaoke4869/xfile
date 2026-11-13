@@ -51,12 +51,8 @@ func run() (exitCode int) {
 		Title: "XFile", Width: 1360, Height: 880, MinWidth: 1000, MinHeight: 680, URL: "/",
 		Mac: application.MacWindow{
 			TitleBar:   application.MacTitleBarHiddenInset,
-			Backdrop:   application.MacBackdropLiquidGlass,
+			Backdrop:   application.MacBackdropNormal,
 			Appearance: application.NSAppearanceNameAqua,
-			LiquidGlass: application.MacLiquidGlass{
-				Style:    application.LiquidGlassStyleAutomatic,
-				Material: application.NSVisualEffectMaterialSidebar,
-			},
 		},
 	})
 	configureWindowRendering(window)

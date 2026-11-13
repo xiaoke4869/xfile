@@ -22,6 +22,8 @@ import FileStation from './components/FileStation.vue'
 import TaskDetails from './components/TaskDetails.vue'
 import TextDirectories from './components/TextDirectories.vue'
 import ArchiveFiles from './components/ArchiveFiles.vue'
+import DirectoryCard from './components/DirectoryCard.vue'
+import FeatureHeader from './components/FeatureHeader.vue'
 import { api,native } from './api'
 import { useFileDrag } from './file-drag'
 import { base,parent,size,statuses,taskName,taskStatus,extractionTarget,pathKey,pathBreadcrumbs,entryType,type SortField } from './format'
@@ -125,6 +127,10 @@ function collectStation(sources:Entry[]){
 function removeStation(paths:string[]){
  stationEntries.value=stationEntries.value.filter(entry=>!paths.some(source=>pathKey(entry.path)===pathKey(source)||pathKey(entry.path).startsWith(pathKey(source)+'/')))
 }
+function unstageStation(entries:Entry[]){
+ const paths=new Set(entries.map(entry=>pathKey(entry.path)))
+ stationEntries.value=stationEntries.value.filter(entry=>!paths.has(pathKey(entry.path)))
+}
 async function stationInfo(entries:Entry[]){
  const results=await Promise.allSettled(entries.map(entry=>api<Entry>('EntryInfo',entry.path)))
  const current:Entry[]=[],errors:string[]=[]
@@ -132,20 +138,41 @@ async function stationInfo(entries:Entry[]){
  if(errors.length)showToast(errors.join('\n'),'error')
  if(current.length){infoEntries.value=current;infoDialog.value?.showModal()}
 }
-const sidebarMin=72,sidebarMax=ref(Math.min(360,Math.max(sidebarMin,window.innerWidth-640))),sidebarWidth=ref(220),resizingSidebar=ref(false)
-const sidebarCompact=computed(()=>sidebarWidth.value<140)
-let sidebarDrag:{pointerId:number;startX:number;startWidth:number}|undefined
+const sidebarMin=180,sidebarMax=ref(Math.min(360,Math.max(sidebarMin,window.innerWidth-640))),sidebarWidth=ref(220),sidebarHidden=ref(false),resizingSidebar=ref(false)
+const sidebarToggle=ref<HTMLButtonElement>()
+let sidebarDrag:{pointerId:number;element:HTMLElement;startX:number;startWidth:number}|undefined
 function setSidebarWidth(width:number){sidebarWidth.value=Math.round(Math.max(sidebarMin,Math.min(sidebarMax.value,width)))}
 function saveSidebarWidth(){try{localStorage.setItem('xfile.sidebarWidth',String(sidebarWidth.value))}catch{}}
-function fitSidebar(){finishPaneResize();sidebarMax.value=Math.min(360,Math.max(sidebarMin,window.innerWidth-640));setSidebarWidth(sidebarWidth.value)}
-function startSidebarResize(event:PointerEvent){
- if(event.button!==0)return
- event.preventDefault();(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
- sidebarDrag={pointerId:event.pointerId,startX:event.clientX,startWidth:sidebarWidth.value};resizingSidebar.value=true
+function fitSidebar(){finishSidebarResize();finishPaneResize();sidebarMax.value=Math.min(360,Math.max(sidebarMin,window.innerWidth-640));if(!sidebarHidden.value)setSidebarWidth(sidebarWidth.value)}
+function toggleSidebar(){
+ finishSidebarResize();finishPaneResize();cancelFileDrag();activeMenu.value=''
+ sidebarHidden.value=!sidebarHidden.value
+ if(!sidebarHidden.value)setSidebarWidth(sidebarWidth.value)
+ sidebarToggle.value?.focus({preventScroll:true})
+ saveSidebarWidth()
+ try{localStorage.setItem('xfile.sidebarHidden',String(sidebarHidden.value))}catch{}
 }
-function resizeSidebar(event:PointerEvent){if(sidebarDrag?.pointerId===event.pointerId)setSidebarWidth(sidebarDrag.startWidth+event.clientX-sidebarDrag.startX)}
-function finishSidebarResize(){if(!sidebarDrag)return;sidebarDrag=undefined;resizingSidebar.value=false;saveSidebarWidth()}
+function startSidebarResize(event:PointerEvent){
+ if(event.button!==0||sidebarHidden.value||sidebarDrag)return
+ event.preventDefault();cancelFileDrag();finishPaneResize()
+ const element=event.currentTarget as HTMLElement
+ element.focus({preventScroll:true});element.setPointerCapture(event.pointerId)
+ sidebarDrag={pointerId:event.pointerId,element,startX:event.clientX,startWidth:sidebarWidth.value};resizingSidebar.value=true
+}
+function resizeSidebar(event:PointerEvent){
+ if(sidebarDrag?.pointerId!==event.pointerId)return
+ const width=sidebarDrag.startWidth+event.clientX-sidebarDrag.startX
+ setSidebarWidth(width)
+ if(width<sidebarMin-sidebarMin/2)toggleSidebar()
+}
+function finishSidebarResize(event?:Event){
+ if(!sidebarDrag||event instanceof PointerEvent&&event.pointerId!==sidebarDrag.pointerId)return
+ const {element,pointerId}=sidebarDrag;sidebarDrag=undefined;resizingSidebar.value=false
+ if(element.hasPointerCapture(pointerId))element.releasePointerCapture(pointerId)
+ saveSidebarWidth()
+}
 function sidebarKeys(event:KeyboardEvent){
+ if(event.key==='Escape'){finishSidebarResize();return}
  if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return
  event.preventDefault();setSidebarWidth(event.key==='Home'?sidebarMin:event.key==='End'?sidebarMax.value:sidebarWidth.value+(event.key==='ArrowLeft'?-16:16));saveSidebarWidth()
 }
@@ -255,7 +282,7 @@ function calculateExpandedSizes(parent:string,children:Entry[]){
  if(directorySizes.value[parent]!==undefined&&!running.value&&!browserLoading.value)queueDirectorySizes(children.filter(e=>e.dir&&!e.link).map(e=>e.path))
 }
 let defaultExtractionTarget=''
-const operationName=computed(()=>config.mode==='extract'?'提取文件':'归并目录')
+const operationName=computed(()=>config.mode==='extract'?'递归提取文件':'归并目录')
 const fileActions=ref<InstanceType<typeof FileActions>>(),fileBusy=ref(false)
 const textDirectories=ref<InstanceType<typeof TextDirectories>>()
 async function beginTextDirectories(){
@@ -453,7 +480,7 @@ function beginMerge(mode:'merge'|'extract'='merge'){
 }
 function beginStructure(){
  if(toolsDisabled.value)return
- if(selected.value.length>1){showToast('查看文件结构时请选择一个目录，或取消选择后导出当前目录','error');return}
+ if(selected.value.length>1){showToast('导出目录结构时请选择一个目录，或取消选择后导出当前目录','error');return}
  const source=selected.value[0]?.path||path.value;if(!source)return
  structureSource.value=source;structureText.value='';view.value='structure';refreshStructure()
 }
@@ -465,8 +492,29 @@ async function exportStructure(){
  exportingStructure.value=true
  try{const p=await api<string>('ExportDirectoryText',structureSource.value);if(p){showToast('目录结构已保存：'+p);if(path.value)await navigate(path.value,false);await refreshStructure()}}catch(e){showToast(friendlyError(e),'error')}finally{exportingStructure.value=false}
 }
-async function addSource(){try{const p=await api<string>('ChooseDirectory');if(p&&!config.sources.some(s=>s.path===p))config.sources.push({path:p,depth:0})}catch(e){previewError.value=friendlyError(e)}}
-async function chooseTarget(){try{const p=await api<string>('ChooseDirectory');if(p)config.target=p}catch(e){previewError.value=friendlyError(e)}}
+const featurePicker=ref<InstanceType<typeof MoveDirectoryPicker>>()
+let featurePickerFor:'add'|'target'|'structure'|Config['sources'][number]='add'
+function chooseFeatureDirectory(which:typeof featurePickerFor){
+ if(running.value||recoveryMode.value&&which!=='structure'||exportingStructure.value)return
+ featurePickerFor=which
+ featurePicker.value?.open(typeof which==='object'?which.path:which==='structure'?structureSource.value:config.sources[0]?.path||path.value||home.value)
+}
+function addSource(){chooseFeatureDirectory('add')}
+function chooseTarget(){chooseFeatureDirectory('target')}
+function featureDirectorySelected(directory:string){
+ if(running.value||exportingStructure.value)return
+ if(featurePickerFor==='structure'){
+  if(view.value!=='structure')return
+  structureSource.value=directory;void refreshStructure();return
+ }
+ if(view.value!=='merge'||recoveryMode.value)return
+ if(featurePickerFor==='target'){config.target=directory;return}
+ const source=typeof featurePickerFor==='object'?featurePickerFor:undefined
+ if(source&&!config.sources.includes(source))return
+ if(config.sources.some(item=>item!==source&&pathKey(item.path)===pathKey(directory))){showToast('该目录已在来源列表中','error');return}
+ if(source)source.path=directory
+ else config.sources.push({path:directory,depth:0})
+}
 function schedulePreview(refresh=false){
  if(view.value!=='merge'||running.value||recoveryMode.value)return
  clearTimeout(previewTimer);const current=++revision;previewLoading.value=true;previewError.value='';detail.value=null
@@ -482,7 +530,7 @@ watch(()=>config.sources[0]?.path,source=>{
  }
 })
 watch(()=>JSON.stringify(config),()=>schedulePreview())
-watch(view,()=>{activeMenu.value='';if(view.value!=='files')resetDirectorySizes()})
+watch(view,()=>{activeMenu.value='';featurePicker.value?.cancel();if(view.value!=='files')resetDirectorySizes()})
 watch(running,value=>{
  if(!value)return
  for(const pane of panes.value)resetDirectorySizes(pane)
@@ -551,7 +599,9 @@ onMounted(async()=>{
  window.addEventListener('pointerdown',dismissMenu)
  window.addEventListener('resize',fitSidebar)
  window.addEventListener('blur',finishPaneResize)
- try{const saved=Number(localStorage.getItem('xfile.sidebarWidth'));if(Number.isFinite(saved)&&saved>0)setSidebarWidth(saved)}catch{}
+ window.addEventListener('blur',finishSidebarResize)
+ try{const saved=Number(localStorage.getItem('xfile.sidebarWidth'));if(Number.isFinite(saved)&&saved>0)setSidebarWidth(saved);sidebarHidden.value=localStorage.getItem('xfile.sidebarHidden')==='true'}catch{}
+ fitSidebar();saveSidebarWidth()
  try{const saved:unknown=JSON.parse(localStorage.getItem('xfile.favorites')||'[]');if(Array.isArray(saved))favorites.value=saved.filter((p):p is string=>typeof p==='string'&&!!p.trim()).filter((p,i,all)=>all.findIndex(other=>pathKey(other)===pathKey(p))===i)}catch{}
  try{const saved=JSON.parse(localStorage.getItem('xfile.settings')||'{}');for(const k of ['duplicate','prefix','rule','separator','length','pattern','unmatched','strict'] as const){if(k in saved)(config as any)[k]=saved[k]}}catch{}
  if(!native)return
@@ -564,14 +614,15 @@ onMounted(async()=>{
  })
  try{const info=await api<{home:string;locations:{name:string;path:string}[]}>('Home');home.value=info.home;locations.value=info.locations;await navigate(home.value);await loadTasks()}catch(e){showToast(friendlyError(e),'error')}
 })
-onUnmounted(()=>{finishPaneResize();resetDirectorySizes();offOperation?.();window.removeEventListener('pointerdown',dismissMenu);window.removeEventListener('resize',fitSidebar);window.removeEventListener('blur',finishPaneResize);clearTimeout(previewTimer);if(poll)clearInterval(poll)})
+onUnmounted(()=>{finishSidebarResize();finishPaneResize();resetDirectorySizes();offOperation?.();window.removeEventListener('pointerdown',dismissMenu);window.removeEventListener('resize',fitSidebar);window.removeEventListener('blur',finishPaneResize);window.removeEventListener('blur',finishSidebarResize);clearTimeout(previewTimer);if(poll)clearInterval(poll)})
 </script>
 
 <template>
  <AppToast ref="toast"/>
- <div class="app-shell" :class="{'sidebar-compact':sidebarCompact,'sidebar-resizing':resizingSidebar,'pane-resizing':resizingPane,'file-dragging':dragPreview}" :style="{'--sidebar-width':`${sidebarWidth}px`}">
-  <aside id="app-sidebar" class="sidebar" aria-label="侧边栏">
-   <div class="window-drag-region" aria-hidden="true"></div>
+ <div class="app-shell" :class="{'sidebar-hidden':sidebarHidden,'sidebar-resizing':resizingSidebar,'pane-resizing':resizingPane,'file-dragging':dragPreview}" :style="{'--sidebar-width':`${sidebarHidden?0:sidebarWidth}px`}">
+  <div class="window-drag-region" aria-hidden="true"></div>
+  <button ref="sidebarToggle" type="button" class="icon-button sidebar-toggle" :aria-label="sidebarHidden?'显示侧边栏':'隐藏侧边栏'" :title="sidebarHidden?'显示侧边栏':'隐藏侧边栏'" :aria-expanded="!sidebarHidden" aria-controls="app-sidebar" @click="toggleSidebar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M5.5 8h1M5.5 11h1M5.5 14h1"/></svg></button>
+  <aside v-show="!sidebarHidden" id="app-sidebar" class="sidebar" aria-label="侧边栏">
    <div class="sidebar-section">工作空间</div>
    <button :class="['nav-item',{active:view!=='tasks'}]" aria-label="文件浏览" title="文件浏览" :disabled="archiveWorking" @click="view='files'"><FolderOpened/><span class="nav-label">文件浏览</span></button>
    <button :class="['nav-item',{active:view==='tasks'}]" aria-label="任务与日志" title="任务与日志" :disabled="archiveWorking" @click="view='tasks';loadTasks()"><Clock/><span class="nav-label">任务与日志</span><span v-if="tasks.length" class="nav-count">{{tasks.length}}</span></button>
@@ -609,7 +660,7 @@ onUnmounted(()=>{finishPaneResize();resetDirectorySizes();offOperation?.();windo
           <button role="menuitem" :disabled="!path||running||browserLoading" @click="beginTextDirectories"><FolderOpened/>从文本创建目录</button>
           <button role="menuitem" :disabled="toolsDisabled" @click="beginMerge()"><Operation/>归并目录</button>
           <button role="menuitem" :disabled="toolsDisabled" @click="beginMerge('extract')"><Files/>递归提取文件</button>
-          <button role="menuitem" :disabled="toolsDisabled||selected.length>1" @click="beginStructure"><Document/>查看目录结构</button>
+          <button role="menuitem" :disabled="toolsDisabled||selected.length>1" @click="beginStructure"><Document/>导出目录结构</button>
          </template>
          <button v-else-if="menu==='操作'" role="menuitem" @click="openJump"><ArrowRight/>跳转目录</button>
          <button v-else role="menuitemcheckbox" :aria-checked="showHidden" @click="showHidden=!showHidden"><Check v-if="showHidden"/><span v-else class="menu-icon-space"></span>查看隐藏项目</button>
@@ -635,11 +686,11 @@ onUnmounted(()=>{finishPaneResize();resetDirectorySizes();offOperation?.();windo
    </template>
 
    <template v-else-if="view==='merge'">
-    <header class="workspace-header"><button class="icon-button" aria-label="返回文件浏览" @click="view='files'"><ArrowLeft/></button><div><h1 class="with-help">{{operationName}}<HelpTip :label="operationName+'说明'" :text="config.mode==='extract'?'递归提取所有普通文件，集中移动到一个目录。':'调整规则，在右侧查看操作后的目录结构。'"/></h1></div><span class="badge neutral">预览阶段不修改文件</span></header>
+    <FeatureHeader :title="operationName" :help="config.mode==='extract'?'递归提取所有普通文件，集中移动到一个目录。':'调整规则，在右侧查看操作后的目录结构。'" @back="view='files'"/>
     <div class="merge-workspace">
      <section v-scrollbars class="config-panel"><fieldset :disabled="running||recoveryMode">
       <div class="form-section"><div class="section-title"><h2 class="with-help">来源目录<HelpTip label="来源目录说明" :text="config.mode==='extract'?'递归处理全部层级，目标子目录会自动排除。':'深度 0：直接处理选中目录及其全部内容。'"/></h2><button class="text-button" @click="addSource"><Plus/>添加</button></div>
-       <div v-for="(source,i) in config.sources" :key="source.path" class="source-card"><div class="source-name"><FileIcon :name="source.path" dir/><strong>{{base(source.path)}}</strong><button class="icon-button" :aria-label="`移除来源 ${base(source.path)}`" @click="config.sources.splice(i,1)"><Close/></button></div><div class="source-path" :title="source.path">{{source.path}}</div><label v-if="config.mode!=='extract'" class="depth-field"><span class="with-help">查找相对深度<HelpTip label="查找深度说明" text="深度 0 直接处理选中目录及其全部内容；深度 1 从直接子目录查找，依此类推。"/></span><input type="number" v-model.number="source.depth" min="0" max="128" aria-label="查找相对深度"/></label></div>
+       <DirectoryCard v-for="(source,i) in config.sources" :key="source.path" :path="source.path" :disabled="running||recoveryMode" removable @choose="chooseFeatureDirectory(source)" @remove="config.sources.splice(i,1)"><label v-if="config.mode!=='extract'" class="depth-field"><span class="with-help">查找相对深度<HelpTip label="查找深度说明" text="深度 0 直接处理选中目录及其全部内容；深度 1 从直接子目录查找，依此类推。"/></span><input type="number" v-model.number="source.depth" min="0" max="128" aria-label="查找相对深度"/></label></DirectoryCard>
        <div v-if="!config.sources.length" class="mini-empty">请添加至少一个来源目录</div>
       </div>
       <div class="form-section"><h2 class="with-help">目标目录<HelpTip label="目标目录说明" :text="(config.mode==='extract'?'默认保存到第一个来源目录下的 result-当天日期，可自行修改目标路径。':'')+'目标不存在时，执行移动时自动创建。可以位于来源目录内；整个目标目录会从来源扫描中排除，已有文件保留。'"/></h2><div class="target-input"><input v-model="config.target" placeholder="选择目录或输入新目录路径" aria-label="目标目录"/><button class="icon-button" aria-label="选择目标目录" @click="chooseTarget"><FolderOpened/></button></div>
@@ -656,7 +707,7 @@ onUnmounted(()=>{finishPaneResize();resetDirectorySizes();offOperation?.();windo
       <div class="form-section safety-summary"><h2 class="with-help">文件保护<HelpTip label="文件保护说明" :text="(config.mode==='extract'?'按所选规则处理重名，不覆盖文件；文件集中到目标根目录，保留源空目录。':'同名文件自动添加 __2、__3；保留内部子目录结构。')+'逐文件校验内容并记录移动日志；跨磁盘验证副本后才删除来源。'"/></h2></div>
      </fieldset></section>
      <section class="preview-panel">
-      <div class="preview-heading"><div><h2 class="with-help">操作后目录<HelpTip label="操作后目录说明" text="设置完成后，目录结构、合并关系和文件改名会自动显示在这里。更改配置后自动更新，也可重新扫描。"/> <span class="muted">{{recoveryMode?'恢复任务预览':'预览'}}</span></h2><p :title="config.target">{{config.target||'请选择目标目录'}}</p></div><button class="button small" :disabled="running" @click="recoveryMode&&plan?.recoveryFrom?prepareRecovery(plan.recoveryFrom):schedulePreview(true)"><Refresh :class="{spin:previewLoading}"/>重新扫描</button></div>
+      <div class="preview-heading"><div><h2 class="with-help">{{recoveryMode?'恢复任务预览':'结果预览'}}<HelpTip label="结果预览说明" text="设置完成后，目录结构、合并关系和文件改名会自动显示在这里。更改配置后自动更新，也可刷新预览。"/></h2><p :title="config.target">{{config.target||'请选择目标目录'}}</p></div><button class="button small" :disabled="running" @click="recoveryMode&&plan?.recoveryFrom?prepareRecovery(plan.recoveryFrom):schedulePreview(true)"><Refresh :class="{spin:previewLoading}"/>刷新预览</button></div>
       <div class="preview-tabs"><button :class="{active:previewTab==='tree'}" @click="previewTab='tree'">目录结构</button><button :class="{active:previewTab==='mapping'}" @click="previewTab='mapping'">目录映射</button><button :class="{active:previewTab==='changes'}" @click="previewTab='changes'">文件明细</button><span v-if="previewLoading" class="updating"><Loading class="spin"/>正在更新…</span><span v-else-if="plan&&!previewError" class="ready"><Check/>预览已就绪</span></div>
       <div v-if="previewError" class="inline-error" role="alert"><Warning/>{{previewError}}</div>
       <div v-scrollbars v-if="plan?.issues.length" class="issue-box"><strong>请先处理 {{plan.issues.length}} 个问题</strong><ul><li v-for="issue in plan.issues.slice(0,8)" :key="issue">{{friendlyError(issue)}}</li></ul><span v-if="plan.issues.length>8">还有 {{plan.issues.length-8}} 项，请缩小范围后检查。</span></div>
@@ -673,16 +724,16 @@ onUnmounted(()=>{finishPaneResize();resetDirectorySizes();offOperation?.();windo
       <div v-scrollbars v-if="detail" class="node-detail"><button class="icon-button" aria-label="关闭条目详情" @click="detail=null"><Close/></button><strong class="with-help">{{detail.name}}<HelpTip v-if="detail.existing||detail.renamed" label="条目说明" :text="(detail.existing?'目标中已有的内容会保留。':'')+(detail.renamed?(detail.dir?'按前缀规则映射目标目录名。':'同名文件将自动改名，不覆盖已有文件。'):'')"/></strong><p>目标：{{config.target}}/{{detail.key}}</p><p v-for="s in detail.sources" :key="s">来源：{{s}}</p></div>
      </section>
     </div>
-    <footer class="merge-footer"><div :class="{stale:previewLoading||previewError}"><strong>{{plan?.fileCount??0}}</strong> 个文件 <span>·</span> {{plan?.groups.length??0}} 个来源 → {{plan?.groupCount??0}} 个{{config.mode==='extract'?'目标目录':'分组'}} <span>·</span> 改名 {{plan?.renamedCount??0}} <span>·</span> 未匹配 {{unmatched}}<small>{{previewLoading?'正在更新，上一版结果仅供参考':plan?size(plan.bytes)+' · '+(plan.issues.length?'请先处理问题':'预览阶段不修改文件'):'等待配置'}}</small></div><button class="button primary" :disabled="!canExecute" @click="confirmDialog?.showModal()"><Operation/>执行移动</button></footer>
+    <footer class="merge-footer"><div :class="{stale:previewLoading||previewError}"><strong>{{plan?.fileCount??0}}</strong> 个文件 <span>·</span> {{plan?.groups.length??0}} 个来源 → {{plan?.groupCount??0}} 个{{config.mode==='extract'?'目标目录':'分组'}} <span>·</span> 改名 {{plan?.renamedCount??0}} <span>·</span> 未匹配 {{unmatched}}<small>{{previewLoading?'正在更新，上一版结果仅供参考':plan?size(plan.bytes)+(plan.issues.length?' · 请先处理问题':''):'等待配置'}}</small></div><button class="button primary" :disabled="!canExecute" @click="confirmDialog?.showModal()"><Operation/>执行移动</button></footer>
    </template>
 
    <template v-else-if="view==='structure'">
-    <header class="workspace-header"><button class="icon-button" aria-label="返回文件浏览" @click="view='files'"><ArrowLeft/></button><div><h1 class="with-help">文件结构<HelpTip label="文件结构说明" text="单层目录一行一个文件名，多层目录自动展示树形结构。包含隐藏项目，链接仅列出名称、不展开；使用 UTF-8，已有文件不会覆盖。"/></h1></div></header>
+    <FeatureHeader title="导出目录结构" help="单层目录一行一个文件名，多层目录自动展示树形结构。包含隐藏项目，链接仅列出名称、不展开；使用 UTF-8，已有文件不会覆盖。" @back="view='files'"/>
     <div class="merge-workspace">
-     <section v-scrollbars class="config-panel" aria-label="目录结构配置"><div class="form-section"><h2>来源目录</h2><div class="source-card"><div class="source-name"><FileIcon :name="structureSource" dir/><strong>{{base(structureSource)}}</strong></div><p class="source-path" :title="structureSource">{{structureSource}}</p></div><button class="button small structure-refresh" :disabled="structureLoading||exportingStructure" @click="refreshStructure"><Refresh :class="{spin:structureLoading}"/>刷新预览</button></div><div class="form-section"><h2>导出格式</h2><p class="structure-hint">UTF-8 文本（.txt），保留目录层级与完整名称。</p></div></section>
-     <section class="preview-panel" aria-label="目录结构预览" :aria-busy="structureLoading"><div class="preview-heading"><div><h2>目录结构预览</h2><p :title="structureSource">{{structureSource}}</p></div></div><div v-if="structureError" class="inline-error" role="alert">{{structureError}}</div><div v-if="structureLoading" class="empty-state"><Loading class="spin"/><p>正在读取目录结构…</p></div><pre v-scrollbars v-else class="structure-text" aria-label="目录结构文本">{{structureText||'（空目录）'}}</pre></section>
+     <section v-scrollbars class="config-panel" aria-label="目录结构配置"><div class="form-section"><h2>来源目录</h2><DirectoryCard :path="structureSource" :disabled="exportingStructure" @choose="chooseFeatureDirectory('structure')"/></div><div class="form-section"><h2>导出格式</h2><p class="structure-hint">UTF-8 文本（.txt），保留目录层级与完整名称。</p></div></section>
+     <section class="preview-panel" aria-label="目录结构预览" :aria-busy="structureLoading"><div class="preview-heading"><div><h2>结果预览</h2><p :title="structureSource">{{structureSource}}</p></div><button type="button" class="button small" :disabled="structureLoading||exportingStructure" @click="refreshStructure"><Refresh :class="{spin:structureLoading}"/>刷新预览</button></div><div v-if="structureError" class="inline-error" role="alert">{{structureError}}</div><div v-if="structureLoading" class="empty-state"><Loading class="spin"/><p>正在读取目录结构…</p></div><pre v-scrollbars v-else class="structure-text" aria-label="目录结构文本">{{structureText||'（空目录）'}}</pre></section>
     </div>
-    <footer class="merge-footer"><div>目录结构文本<small>预览阶段不修改文件</small></div><button class="button primary" :disabled="structureLoading||!!structureError||exportingStructure" @click="exportStructure"><Download/>{{exportingStructure?'正在保存…':'保存 TXT'}}</button></footer>
+    <footer class="merge-footer"><div>目录结构文本</div><button class="button primary" :disabled="structureLoading||!!structureError||exportingStructure" @click="exportStructure"><Download/>{{exportingStructure?'正在保存…':'保存 TXT'}}</button></footer>
    </template>
 
    <template v-else-if="view==='tasks'">
@@ -704,13 +755,14 @@ onUnmounted(()=>{finishPaneResize();resetDirectorySizes();offOperation?.();windo
       <TaskDetails v-if="centerOperation&&!centerOperation.operation" :task="centerOperation" @close="taskCenter?.close()" @cancel="cancelTask" @reports="openReports" @export="exportReports" @recovery="prepareRecovery" @rescan="schedulePreview(true)"/>
 
      </TaskCenter>
-     <FileStation ref="fileStation" :entries="stationEntries" :running="running||view!=='files'" :drag-preview="dragPreview" @open="taskCenter?.close();recentDirectories?.close();fileActions?.close()" @clear="stationEntries=[]" @copy="fileActions?.copyEntries($event)" @move="fileActions?.moveEntries($event)" @delete="fileActions?.deleteEntries($event)" @info="stationInfo" @drag-start="startStationDrag" @cancel-drag="cancelFileDrag"/>
+     <FileStation ref="fileStation" :entries="stationEntries" :running="running||view!=='files'" :drag-preview="dragPreview" @open="taskCenter?.close();recentDirectories?.close();fileActions?.close()" @clear="stationEntries=[]" @copy="fileActions?.copyEntries($event)" @copy-path="copyPath" @move="fileActions?.moveEntries($event)" @remove="unstageStation" @delete="fileActions?.deleteEntries($event)" @info="stationInfo" @drag-start="startStationDrag" @cancel-drag="cancelFileDrag"/>
     </footer>
-   <Teleport to="body"><div v-if="dragPreview" class="file-drag-preview" :class="{'invalid':!dragPreview.target&&dragPreview.area!=='station'}" :style="{left:`min(${dragPreview.x+16}px, calc(100vw - 240px))`,top:`min(${dragPreview.y+18}px, calc(100vh - 48px))`}" aria-hidden="true"><FileIcon :name="dragPreview.sources[0]!.name" :dir="dragPreview.sources[0]!.dir"/><span>{{dragPreview.area==='station'?`暂存 ${dragPreview.count} 个项目`:dragPreview.target?(dragPreview.target.dir?`移动 ${dragPreview.count} 个项目`:'合成文件夹'):`${dragPreview.sources.length} 个项目 · 请选择目标`}}</span></div></Teleport>
-   <FileActions ref="fileActions" :selected="selected" :directory="path" :running="running" :loading="browserLoading" :active="view==='files'" :pane-id="activePaneId" @navigate="navigate" @busy="fileBusy=$event" @refresh="refreshCurrentFiles" @changed="refreshFiles" @removed="removeStation" @grouped="groupedFiles" @new-folder="newFolder" @info="showInfo" @notice="showToast($event)" @error="showToast($event,'error')"/>
+   <Teleport to="body"><div v-if="dragPreview&&dragPreview.area!=='station'" class="file-drag-preview" :class="{'invalid':!dragPreview.target}" :style="{left:`min(${dragPreview.x+16}px, calc(100vw - 240px))`,top:`min(${dragPreview.y+18}px, calc(100vh - 48px))`}" aria-hidden="true"><FileIcon :name="dragPreview.sources[0]!.name" :dir="dragPreview.sources[0]!.dir"/><span>{{dragPreview.target?(dragPreview.target.dir?`移动 ${dragPreview.count} 个项目`:'合成文件夹'):`${dragPreview.sources.length} 个项目 · 请选择目标`}}</span></div></Teleport>
+   <FileActions ref="fileActions" :selected="selected" :directory="path" :running="running" :loading="browserLoading" :active="view==='files'" :pane-id="activePaneId" @navigate="navigate" @busy="fileBusy=$event" @refresh="refreshCurrentFiles" @changed="refreshFiles" @removed="removeStation" @grouped="groupedFiles" @new-folder="newFolder" @info="showInfo" @copy-path="copyPath" @notice="showToast($event)" @error="showToast($event,'error')"/>
   </main>
   <MoveDirectoryPicker ref="favoritePicker" purpose="favorite" @select="pinFavorite"/>
   <MoveDirectoryPicker ref="browsePicker" purpose="browse" @select="browseSelected"/>
+  <MoveDirectoryPicker ref="featurePicker" purpose="select" @select="featureDirectorySelected"/>
   <dialog v-scrollbars ref="jumpDialog" class="confirm-dialog" aria-labelledby="jump-title" @cancel="jumping&&$event.preventDefault()">
    <form @submit.prevent="jumpDirectory"><h2 id="jump-title">跳转目录</h2><label class="form-label">目录路径<input ref="jumpInput" v-model="jumpPath" aria-label="跳转目录路径" placeholder="输入目录路径" :disabled="jumping" :aria-invalid="!!navigationError" :aria-describedby="navigationError?'jump-error':undefined" required/></label><p v-if="navigationError" id="jump-error" class="error-text" role="alert">{{navigationError}}</p><div class="dialog-actions"><button type="button" class="button" :disabled="jumping" @click="jumpDialog?.close()">取消</button><button type="submit" class="button primary" :disabled="jumping||!jumpPath.trim()">{{jumping?'正在跳转…':'跳转'}}</button></div></form>
   </dialog>
