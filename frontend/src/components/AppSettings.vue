@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { vScrollbars } from '../scrollbars'
 import { nextTick,onMounted,onUnmounted,ref,useId } from 'vue'
-import { ArrowDown,Close,Document,InfoFilled,Setting } from '@element-plus/icons-vue'
+import { ArrowDown,Check,Close,Document,InfoFilled,Monitor,Moon,Setting,Sunny } from '@element-plus/icons-vue'
 import { Browser } from '@wailsio/runtime'
 import { api,native } from '../api'
 import { friendlyError } from '../errors'
 import { recordSystemLog } from '../system-log'
 import { version } from '../../package.json'
+import { setThemePreference,themePreference,type ThemePreference } from '../theme'
 import appIcon from '../../../build/appicon.png'
 
 const id=useId(),menu=ref<HTMLElement>(),trigger=ref<HTMLButtonElement>(),item=ref<HTMLButtonElement>(),about=ref<HTMLDialogElement>(),opened=ref(false)
@@ -21,7 +22,7 @@ function menuKeys(event:KeyboardEvent){
  else if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){
   event.preventDefault()
   if(!opened.value){void openMenu();return}
-  const items=[...menu.value!.querySelectorAll<HTMLButtonElement>('[role=menuitem]:not(:disabled)')]
+  const items=[...menu.value!.querySelectorAll<HTMLButtonElement>('[role=menuitem]:not(:disabled),[role=menuitemradio]:not(:disabled)')]
   const index=items.indexOf(document.activeElement as HTMLButtonElement)
   const target=event.key==='Home'?0:event.key==='End'?items.length-1:(index+(event.key==='ArrowUp'?-1:1)+items.length)%items.length
   items[target]?.focus()
@@ -35,6 +36,7 @@ async function openLogs(){
  finally{openingLogs.value=false;trigger.value?.focus()}
 }
 function showAbout(){opened.value=false;linkError.value='';about.value?.showModal()}
+function chooseTheme(value:ThemePreference){setThemePreference(value);opened.value=false;trigger.value?.focus()}
 async function openRepository(event:MouseEvent){
  if(!native)return
  event.preventDefault();linkError.value=''
@@ -48,7 +50,14 @@ onUnmounted(()=>window.removeEventListener('pointerdown',dismiss))
  <div ref="menu" class="app-settings toolbar-menu" @keydown="menuKeys">
   <button ref="trigger" class="menu-trigger settings-trigger" aria-haspopup="menu" :aria-expanded="opened" :aria-controls="`${id}-menu`" @click="opened=!opened"><Setting/><span>设置</span><ArrowDown/></button>
   <div v-if="opened" :id="`${id}-menu`" class="toolbar-menu-popup" role="menu" aria-label="设置菜单">
-   <button ref="item" role="menuitem" @click="showAbout"><InfoFilled/>关于 XFile</button>
+   <div :id="`${id}-appearance`" class="context-caption">外观</div>
+   <div role="group" :aria-labelledby="`${id}-appearance`">
+    <button ref="item" role="menuitemradio" :aria-checked="themePreference==='system'" @click="chooseTheme('system')"><Monitor aria-hidden="true"/><span>跟随系统</span><Check v-if="themePreference==='system'" class="theme-check" aria-hidden="true"/></button>
+    <button role="menuitemradio" :aria-checked="themePreference==='light'" @click="chooseTheme('light')"><Sunny aria-hidden="true"/><span>浅色</span><Check v-if="themePreference==='light'" class="theme-check" aria-hidden="true"/></button>
+    <button role="menuitemradio" :aria-checked="themePreference==='dark'" @click="chooseTheme('dark')"><Moon aria-hidden="true"/><span>深色</span><Check v-if="themePreference==='dark'" class="theme-check" aria-hidden="true"/></button>
+   </div>
+   <div class="context-separator" role="separator"></div>
+   <button role="menuitem" @click="showAbout"><InfoFilled/>关于 XFile</button>
    <button role="menuitem" :disabled="openingLogs" @click="openLogs"><Document/>系统日志</button>
   </div>
  </div>
@@ -61,3 +70,7 @@ onUnmounted(()=>window.removeEventListener('pointerdown',dismiss))
   <p v-if="linkError" class="about-link-error" role="alert">{{linkError}}</p>
  </dialog>
 </template>
+
+<style scoped>
+.theme-check{margin-left:auto}
+</style>

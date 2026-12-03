@@ -126,12 +126,12 @@ defineExpose({open})
 .text-editor[open]{display:flex;flex-direction:column;text-align:left}
 .text-editor-toolbar{cursor:move;touch-action:none}
 .text-editor-title>.file-icon{width:17px;height:17px;flex-shrink:0}
-.text-editor-filename{border:0;border-radius:4px;padding:4px;background:transparent;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;min-width:0}.text-editor-filename:hover:not(:disabled){background:#00000008}.text-editor-filename:disabled{opacity:1}
-.text-editor .text-editor-name{font:inherit;font-size:12px;max-width:100%;min-width:0;min-height:26px;padding:3px 5px;border:1px solid #aeb5bf;background:#fff;border-radius:4px;outline:none;box-shadow:none}
+.text-editor-filename{border:0;border-radius:4px;padding:4px;background:transparent;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;min-width:0}.text-editor-filename:hover:not(:disabled){background:var(--subtle-overlay)}.text-editor-filename:disabled{opacity:1}
+.text-editor .text-editor-name{font:inherit;font-size:12px;max-width:100%;min-width:0;min-height:26px;padding:3px 5px;border:1px solid var(--border-hover);background:var(--panel);border-radius:4px;outline:none;box-shadow:none}
 .text-editor-status{white-space:nowrap}
 .text-editor-body{position:relative;display:flex;flex:1;min-height:0}
 .text-editor textarea{display:block;width:100%;height:100%;flex:1;min-height:0;resize:none;margin:0;padding:10px 12px;border:0;border-radius:0;outline:none;box-shadow:none;font:13px/1.7 ui-monospace,SFMono-Regular,Consolas,monospace;color:inherit;background:var(--panel);tab-size:4;white-space:pre-wrap;overflow-wrap:break-word}
-.text-editor-error,.text-editor-discard{position:absolute;bottom:12px;left:12px;right:12px;margin:0;padding:12px 14px;border:1px solid #f0d3ce;border-radius:6px;background:#fff6f3;color:#a34842;font-size:12px;box-shadow:0 2px 10px #00000008;max-height:40%;overflow:auto}
+.text-editor-error,.text-editor-discard{position:absolute;bottom:12px;left:12px;right:12px;margin:0;padding:12px 14px;border:1px solid var(--danger-border);border-radius:6px;background:var(--warning-bg);color:var(--danger);font-size:12px;box-shadow:0 2px 10px var(--subtle-overlay);max-height:40%;overflow:auto}
 .text-editor-error{white-space:pre-wrap;overflow-wrap:anywhere}.text-editor-discard{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.text-editor .dialog-actions{margin:0;padding:0;flex-shrink:0}
 @media(max-width:560px){.text-editor{--editor-margin:20px}.text-editor .tool-panel-header{gap:6px;padding-left:10px}.text-editor .tool-panel-actions{gap:6px}}
 </style>

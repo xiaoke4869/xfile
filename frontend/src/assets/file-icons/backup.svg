@@ -1,6 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" role="img" aria-label="备份文件">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" role="img" aria-label="备份文件">
   <title>备份文件</title>
-  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" fill="#67778E" fill-opacity=".035" stroke="#9CA7B6" stroke-width=".9" stroke-linejoin="round"/>
-  <path d="M14 2v4.5A1.5 1.5 0 0 0 15.5 8H20" stroke="#9CA7B6" stroke-width=".9" stroke-linejoin="round"/>
-  <g transform="translate(3 4.5) scale(.75)" color="#768599" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8a6 6 0 1 1-1 7M7 5v4H3M12 9v4l2 1"/></g>
+  <defs><radialGradient id="xfile-paper-backup" gradientUnits="userSpaceOnUse" cx="21" cy="2" fx="21" fy="2" r="27"><stop offset="0" stop-color="#7B8EA9"/><stop offset=".18" stop-color="#7B8EA9"/><stop offset=".48" stop-color="#8294AF"/><stop offset=".74" stop-color="#94A5BF"/><stop offset="1" stop-color="#B4C3DA"/></radialGradient><radialGradient id="xfile-fold-backup" gradientUnits="userSpaceOnUse" cx="21" cy="2" fx="21" fy="2" r="27"><stop offset="0" stop-color="#A0AEC1"/><stop offset="1" stop-color="#C9D4E4"/></radialGradient></defs>
+  <path d="M5.5 2H14l7 7v11.5a2 2 0 0 1-2 2h-14a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" fill="url(#xfile-paper-backup)" fill-rule="evenodd"/>
+  <path d="m14 2 7 7h-5a2 2 0 0 1-2-2Z" fill="url(#xfile-fold-backup)" fill-rule="evenodd"/>
+<path d="M7.3 10.1a5.5 5.5 0 1 1-.5 6.4l1.3-.8a4 4 0 1 0 .4-4.6L11 12H6V7Z" fill="white" fill-rule="evenodd" /><path d="M11.2 11h1.5v3l2 1.2-.8 1.2-2.7-1.7Z" fill="white" fill-rule="evenodd" />
 </svg>

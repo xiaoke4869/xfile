@@ -90,7 +90,7 @@ func TestFileOperationJournalAndReadOnlyActions(t *testing.T) {
 	if _, err = s.CountDirectory(context.Background(), source, "directory-count:test"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.DirectoryText(source); err != nil {
+	if _, err = s.DirectoryText(source, true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.PreviewRename([]string{source}, core.RenameConfig{Mode: "single", Name: "preview-only"}); err != nil {

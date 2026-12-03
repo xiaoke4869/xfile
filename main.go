@@ -52,7 +52,7 @@ func run() (exitCode int) {
 		Mac: application.MacWindow{
 			TitleBar:   application.MacTitleBarHiddenInset,
 			Backdrop:   application.MacBackdropNormal,
-			Appearance: application.NSAppearanceNameAqua,
+			Appearance: application.DefaultAppearance,
 		},
 	})
 	configureWindowRendering(window)

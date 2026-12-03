@@ -1,6 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" role="img" aria-label="RTF">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" role="img" aria-label="RTF">
   <title>RTF</title>
-  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" fill="#526782" fill-opacity=".035" stroke="#8F9CAE" stroke-width=".9" stroke-linejoin="round"/>
-  <path d="M14 2v4.5A1.5 1.5 0 0 0 15.5 8H20" stroke="#8F9CAE" stroke-width=".9" stroke-linejoin="round"/>
-  <g transform="translate(3 4.5) scale(.75)" color="#63768F" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="m7 16 .8-3.5L15 5.3l3 3-7.2 7.2zM13.5 7l3 3M7 19h10"/></g>
+  <defs><radialGradient id="xfile-paper-rtf" gradientUnits="userSpaceOnUse" cx="21" cy="2" fx="21" fy="2" r="27"><stop offset="0" stop-color="#5F7FA4"/><stop offset=".18" stop-color="#5F7FA4"/><stop offset=".48" stop-color="#6786AA"/><stop offset=".74" stop-color="#7C9ABA"/><stop offset="1" stop-color="#A2BCD7"/></radialGradient><radialGradient id="xfile-fold-rtf" gradientUnits="userSpaceOnUse" cx="21" cy="2" fx="21" fy="2" r="27"><stop offset="0" stop-color="#8CA3BD"/><stop offset="1" stop-color="#BCCFE2"/></radialGradient></defs>
+  <path d="M5.5 2H14l7 7v11.5a2 2 0 0 1-2 2h-14a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" fill="url(#xfile-paper-rtf)" fill-rule="evenodd"/>
+  <path d="m14 2 7 7h-5a2 2 0 0 1-2-2Z" fill="url(#xfile-fold-rtf)" fill-rule="evenodd"/>
+<path d="m7 16 7-7 2.5 2.5-7 7-3 .6.5-3.1Zm8-8 1-1a1 1 0 0 1 1.4 0l1.1 1.1a1 1 0 0 1 0 1.4l-1 1Z" fill="white" fill-rule="evenodd" />
 </svg>

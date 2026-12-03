@@ -52,9 +52,9 @@ defineExpose({record,close})
 .recent-directories{position:relative;flex-shrink:0;--wails-draggable:no-drag}
 .recent-directories>.icon-button{min-width:24px;min-height:24px}
 .recent-directories>.icon-button svg{width:15px;height:15px}
-.recent-directories>.icon-button[aria-expanded=true]{background:#e5e9ee;color:var(--accent)}
+.recent-directories>.icon-button[aria-expanded=true]{background:var(--accent-selected);color:var(--accent)}
 .recent-list{list-style:none;margin:0;padding:6px;overflow-y:auto;flex:1;min-height:0}
-.recent-list li{display:flex;align-items:center;border-radius:5px}.recent-list li:hover,.recent-list li:focus-within{background:#edf1f7}
+.recent-list li{display:flex;align-items:center;border-radius:5px}.recent-list li:hover,.recent-list li:focus-within{background:var(--accent-soft)}
 .recent-visit{display:flex;align-items:center;gap:10px;min-width:0;flex:1;border:0;background:transparent;padding:10px;text-align:left}
 .recent-visit>.file-icon{width:23px;height:23px}.recent-visit>span{display:flex;flex-direction:column;gap:5px;min-width:0}
 .recent-visit strong{font-size:12px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

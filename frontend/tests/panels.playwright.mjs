@@ -72,8 +72,8 @@ export default async function(page,origin='http://127.0.0.1:5173'){
  assert(JSON.stringify(editorChrome)===JSON.stringify(snapshots[0]),'编辑器未使用同一套外观')
  await page.getByRole('textbox',{name:'文本内容',exact:true}).fill('统一面板验证')
  const save=editor.getByRole('button',{name:'保存',exact:true})
- assert(await save.evaluate(el=>{const s=getComputedStyle(el);return s.color==='rgb(255, 255, 255)'&&s.backgroundColor==='rgb(0, 122, 255)'&&s.height==='28px'}),'保存按钮未使用统一主按钮')
- await page.screenshot({path:'/private/tmp/xfile-unified-editor.png'})
+ assert(await save.evaluate(el=>{const s=getComputedStyle(el),dark=document.documentElement.dataset.theme==='dark';return s.color==='rgb(255, 255, 255)'&&s.backgroundColor===(dark?'rgb(53, 111, 192)':'rgb(0, 107, 214)')&&s.height==='28px'}),'保存按钮未使用统一主按钮')
+ await page.screenshot({path:'.playwright-mcp/panels-unified-editor.png'})
  assert(errors.length===0,'页面异常：'+errors.join(';'))
  return {passed:true,checks:['四处共用48px标题栏、颜色、边框、圆角、阴影和关闭按钮','三个固定面板440×460与右16/下48间距、标题栏不可拖动','六种入口切换互斥、收起重开、Esc恢复焦点','三个面板长内容内部滚动、标题栏固定','1000×680和360×280视口边界','编辑器关闭时隐藏、统一蓝色保存按钮']}
 }

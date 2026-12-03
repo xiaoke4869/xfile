@@ -20,6 +20,9 @@ import (
 )
 
 type FileService struct {
+	comparePreviewCancel   context.CancelFunc
+	compareRevision        int64
+	comparePlan            *core.ComparePlan
 	app                    *application.App
 	mu                     sync.Mutex
 	plan                   *core.Plan
@@ -258,6 +261,7 @@ func (s *FileService) Start(id string, revision int) (string, error) {
 		return "", errors.New("请先处理预览中的问题")
 	}
 	s.taskRunning = true
+	s.invalidatePreviewsLocked()
 	ctx, cancel := context.WithCancel(context.Background())
 	s.taskCancel = cancel
 	taskID := time.Now().Format("20060102-150405.000000000")
@@ -393,23 +397,40 @@ func (s *FileService) ExportReports(taskID string) (string, error) {
 	if e != nil {
 		return dest, e
 	}
+	return dest, s.exportReportFiles(task, dest)
+}
+
+func (s *FileService) exportReportFiles(task core.Task, dest string) error {
+	taskID := task.ID
 	names := []string{"report.md", "summary.json"}
 	if task.Operation == "" {
 		names = append(names, "moves.csv", "renames.csv", "directory-names.csv", "operations.jsonl")
+	} else if task.Operation == "compare_merge" {
+		names = append(names, "plan.json", "moves.csv", "operations.jsonl")
 	}
+	var missing []string
 	for _, name := range names {
 		b, e := os.ReadFile(filepath.Join(s.tasksPath, taskID, name))
+		if task.Operation == "compare_merge" && name != "summary.json" && os.IsNotExist(e) {
+			missing = append(missing, name)
+			continue
+		}
 		if task.Operation != "" && name == "report.md" && os.IsNotExist(e) {
 			continue // An interrupted operation may only have its saved intent.
 		}
 		if e != nil {
-			return dest, e
+			return e
 		}
 		if e = os.WriteFile(filepath.Join(dest, name), b, 0600); e != nil {
-			return dest, e
+			return e
 		}
 	}
-	return dest, nil
+	if len(missing) > 0 {
+		if e := os.WriteFile(filepath.Join(dest, "导出说明.txt"), []byte("任务提前结束或中断，以下产物尚未生成：\n"+strings.Join(missing, "\n")), 0600); e != nil {
+			return e
+		}
+	}
+	return nil
 }
 func (s *FileService) InspectTask(id string) (core.Task, error) {
 	if id == "" || filepath.Base(id) != id || id == "." || id == ".." {
@@ -467,11 +488,11 @@ func (s *FileService) PrepareRecovery(id string, revision int) (PreviewResult, e
 	return result(p), nil
 }
 
-func (s *FileService) DirectoryText(path string) (string, error) {
-	return core.DirectoryText(context.Background(), path)
+func (s *FileService) DirectoryText(path string, hidden bool) (string, error) {
+	return core.DirectoryText(context.Background(), path, hidden)
 }
 
-func (s *FileService) ExportDirectoryText(source string) (string, error) {
+func (s *FileService) ExportDirectoryText(source string, hidden bool) (string, error) {
 	root, err := core.Canonical(source)
 	if err != nil {
 		return "", err
@@ -495,7 +516,7 @@ func (s *FileService) ExportDirectoryText(source string) (string, error) {
 		return "", errors.New("不能导出到 XFile 任务日志范围内")
 	}
 	_, err = s.fileOperation("export_directory", []string{root}, destination, func() (core.OperationResult, error) {
-		if err := core.WriteDirectoryText(context.Background(), root, destination); err != nil {
+		if err := core.WriteDirectoryText(context.Background(), root, destination, hidden); err != nil {
 			return core.OperationResult{}, fmt.Errorf("保存失败，已有文件不会覆盖，请另选文件名：%w", err)
 		}
 		return core.OperationResult{Items: []core.OperationItem{{Source: root, Target: destination}}}, nil

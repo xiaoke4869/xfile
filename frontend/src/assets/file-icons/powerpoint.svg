@@ -1,6 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" role="img" aria-label="PowerPoint">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" role="img" aria-label="PowerPoint">
   <title>PowerPoint</title>
-  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" fill="#C05A31" fill-opacity=".035" stroke="#D69479" stroke-width=".9" stroke-linejoin="round"/>
-  <path d="M14 2v4.5A1.5 1.5 0 0 0 15.5 8H20" stroke="#D69479" stroke-width=".9" stroke-linejoin="round"/>
-  <g transform="translate(3 4.5) scale(.75)" color="#C66B46" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="6.5" width="11" height="8" rx="1"/><path d="M12 14.5v3M9.5 17.5h5M9 9.5h5.5M9 11.5h3.5"/></g>
+  <defs><radialGradient id="xfile-paper-powerpoint" gradientUnits="userSpaceOnUse" cx="21" cy="2" fx="21" fy="2" r="27"><stop offset="0" stop-color="#E28442"/><stop offset=".18" stop-color="#E28442"/><stop offset=".48" stop-color="#E48A4B"/><stop offset=".74" stop-color="#EA9B63"/><stop offset="1" stop-color="#F4B98C"/></radialGradient><radialGradient id="xfile-fold-powerpoint" gradientUnits="userSpaceOnUse" cx="21" cy="2" fx="21" fy="2" r="27"><stop offset="0" stop-color="#EAA677"/><stop offset="1" stop-color="#F7CDAC"/></radialGradient></defs>
+  <path d="M5.5 2H14l7 7v11.5a2 2 0 0 1-2 2h-14a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" fill="url(#xfile-paper-powerpoint)" fill-rule="evenodd"/>
+  <path d="m14 2 7 7h-5a2 2 0 0 1-2-2Z" fill="url(#xfile-fold-powerpoint)" fill-rule="evenodd"/>
+<circle cx="11.6" cy="14.2" r="5" fill="white" /><path d="M12.2 8.4v5.2h5.2a5.2 5.2 0 0 0-5.2-5.2Z" fill="#efccb8" fill-rule="evenodd" /><path d="M12.2 9.2v4.4h4.4A4.4 4.4 0 0 0 12.2 9.2Z" fill="url(#xfile-paper-powerpoint)" fill-rule="evenodd" />
 </svg>

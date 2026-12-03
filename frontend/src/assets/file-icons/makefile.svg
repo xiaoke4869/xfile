@@ -1,6 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" role="img" aria-label="Makefile">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" role="img" aria-label="Makefile">
   <title>Makefile</title>
-  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" fill="#4C775B" fill-opacity=".035" stroke="#8BA794" stroke-width=".9" stroke-linejoin="round"/>
-  <path d="M14 2v4.5A1.5 1.5 0 0 0 15.5 8H20" stroke="#8BA794" stroke-width=".9" stroke-linejoin="round"/>
-  <g transform="translate(3 4.5) scale(.75)" color="#5E856B" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="m7 17 6.5-6.5m-1-4.5a4 4 0 0 0 5.5 5.5l-3-1 .5-2.5z"/><circle cx="7" cy="17" r="1"/></g>
+  <defs><radialGradient id="xfile-paper-makefile" gradientUnits="userSpaceOnUse" cx="21" cy="2" fx="21" fy="2" r="27"><stop offset="0" stop-color="#4B9E7A"/><stop offset=".18" stop-color="#4B9E7A"/><stop offset=".48" stop-color="#55A482"/><stop offset=".74" stop-color="#70B596"/><stop offset="1" stop-color="#9FD2B9"/></radialGradient><radialGradient id="xfile-fold-makefile" gradientUnits="userSpaceOnUse" cx="21" cy="2" fx="21" fy="2" r="27"><stop offset="0" stop-color="#7DB99F"/><stop offset="1" stop-color="#BADFCD"/></radialGradient></defs>
+  <path d="M5.5 2H14l7 7v11.5a2 2 0 0 1-2 2h-14a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" fill="url(#xfile-paper-makefile)" fill-rule="evenodd"/>
+  <path d="m14 2 7 7h-5a2 2 0 0 1-2-2Z" fill="url(#xfile-fold-makefile)" fill-rule="evenodd"/>
+<path d="M16.7 7.7a4 4 0 0 0-4.9 5.1l-5 5a1.5 1.5 0 1 0 2.1 2.1l5-5a4 4 0 0 0 5.2-4.8l-2.9 2.1-1.6-1.6Z" fill="white" fill-rule="evenodd" />
 </svg>

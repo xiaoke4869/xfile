@@ -24,7 +24,11 @@ setTransport({async call(object,method,windowName,request){
  if(name==='PreviewArchiveWithRevision')return {id:JSON.stringify(args[0]),config:args[0],files:[],existing:[],excluded:[],issues:[],bytes:0,renamed:0}
  if(name==='Preview')return {id:'preview',revision:args[1],config:args[0],files:[],groups:[],existing:[],issues:[],excluded:[],bytes:0,groupCount:0,fileCount:0,existingCount:0,renamedCount:0}
  if(name==='PreviewTextDirectories')return {id:'text-preview',directory:args[0],items:[{path:args[0]+'/new',relative:'new',line:1,depth:0,existing:false,error:''}],issues:[],create:1,existing:0}
- if(name==='DirectoryText')return args[0]+'\n└── example.txt\n'
+ if(name==='DirectoryText'){
+  if(args[1])await new Promise(resolve=>setTimeout(resolve,150))
+  return args[0]+(args[1]?'\n├── .secret\n├── .private\n│   └── child.txt':'')+'\n└── example.txt\n'
+ }
+ if(name==='ExportDirectoryText')return '/feature/目录结构.txt'
  throw new Error('此检查不允许写入或调用其他接口：'+name)
 }})
 await import('../src/main.ts')

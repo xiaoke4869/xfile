@@ -136,13 +136,13 @@ func TestNestedMergeExcludesOutputAndFlatRecovery(t *testing.T) {
 func TestDirectoryTextFormatsAndExclusiveExport(t *testing.T) {
 	ctx := context.Background()
 	root, _ := Canonical(t.TempDir())
-	text, err := DirectoryText(ctx, root)
+	text, err := DirectoryText(ctx, root, true)
 	if err != nil || text != "" {
 		t.Fatalf("empty %q %v", text, err)
 	}
 	put(t, filepath.Join(root, "1.txt"), "one")
 	put(t, filepath.Join(root, "2.txt"), "two")
-	text, err = DirectoryText(ctx, root)
+	text, err = DirectoryText(ctx, root, true)
 	if err != nil || text != "1.txt\n2.txt\n" {
 		t.Fatalf("flat %q %v", text, err)
 	}
@@ -152,18 +152,18 @@ func TestDirectoryTextFormatsAndExclusiveExport(t *testing.T) {
 	put(t, filepath.Join(multi, "2", "文件名-23.jpg"), "three")
 	put(t, filepath.Join(multi, "3", "文件名-21.jpg"), "four")
 	want := ".\n├── 1\n│   └── 未命名文件夹\n│       └── 文件名-1.jpg\n├── 2\n│   ├── 文件名-21.jpg\n│   └── 文件名-23.jpg\n└── 3\n    └── 文件名-21.jpg\n"
-	text, err = DirectoryText(ctx, multi)
+	text, err = DirectoryText(ctx, multi, true)
 	if err != nil || text != want {
 		t.Fatalf("tree\ngot: %q\nwant: %q\n%v", text, want, err)
 	}
 	out := filepath.Join(multi, "结构.txt")
-	if err := WriteDirectoryText(ctx, multi, out); err != nil {
+	if err := WriteDirectoryText(ctx, multi, out, true); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(out); string(b) != want {
 		t.Fatal("export differs")
 	}
-	if err := WriteDirectoryText(ctx, root, out); err == nil {
+	if err := WriteDirectoryText(ctx, root, out, true); err == nil {
 		t.Fatal("overwrite allowed")
 	}
 	if b, _ := os.ReadFile(out); string(b) != want {
@@ -185,17 +185,64 @@ func TestDirectoryTextFormatsAndExclusiveExport(t *testing.T) {
 	} else {
 		t.Logf("平台不允许创建测试链接：%v", err)
 	}
-	text, err = DirectoryText(ctx, special)
+	text, err = DirectoryText(ctx, special, true)
 	if err != nil || text != wantSpecial {
 		t.Fatalf("special names %q %v", text, err)
 	}
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := DirectoryText(cancelled, root); err == nil {
+	if _, err := DirectoryText(cancelled, root, true); err == nil {
 		t.Fatal("cancel ignored")
 	}
-	if _, err := DirectoryText(ctx, filepath.Join(root, "missing")); err == nil {
+	if _, err := DirectoryText(ctx, filepath.Join(root, "missing"), true); err == nil {
 		t.Fatal("missing directory accepted")
+	}
+}
+
+func TestDirectoryTextHiddenFilteringAndExport(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		files []string
+		want  string
+	}{
+		{"flat", []string{".secret", ".hidden/child.txt", "a.txt"}, "a.txt\n"},
+		{"nested", []string{".secret", "visible/.hidden/child.txt", "visible/.secret", "visible/a.txt", "visible/z/.secret", "z.txt"}, ".\n├── visible\n│   ├── a.txt\n│   └── z\n└── z.txt\n"},
+		{"only-hidden", []string{".secret", ".hidden/child.txt"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			root := t.TempDir()
+			for _, name := range tc.files {
+				put(t, filepath.Join(root, name), name)
+			}
+			filtered, err := DirectoryText(ctx, root, false)
+			if err != nil || filtered != tc.want {
+				t.Fatalf("filtered: %q, want %q, error %v", filtered, tc.want, err)
+			}
+			included, err := DirectoryText(ctx, root, true)
+			if err != nil || !strings.Contains(included, ".secret") {
+				t.Fatalf("hidden files missing: %q, error %v", included, err)
+			}
+			for _, hidden := range []bool{false, true} {
+				out := filepath.Join(t.TempDir(), "structure.txt")
+				want := filtered
+				if hidden {
+					want = included
+				}
+				if err := WriteDirectoryText(ctx, root, out, hidden); err != nil {
+					t.Fatal(err)
+				}
+				if data, err := os.ReadFile(out); err != nil || string(data) != want {
+					t.Fatalf("export differs: %q, want %q, error %v", data, want, err)
+				}
+				if err := WriteDirectoryText(ctx, root, out, !hidden); err == nil {
+					t.Fatal("existing export overwritten")
+				}
+				if data, err := os.ReadFile(out); err != nil || string(data) != want {
+					t.Fatal("failed export changed existing content")
+				}
+			}
+		})
 	}
 }
 

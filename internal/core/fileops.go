@@ -292,7 +292,7 @@ func copyEntry(ctx context.Context, source, target string) ([]entryNode, error) 
 	}
 	return nodes, nil
 }
-func copyEntryFile(ctx context.Context, source, target string, info fs.FileInfo) (string, error) {
+func copyEntryFile(ctx context.Context, source, target string, info fs.FileInfo, progress ...func(int64)) (string, error) {
 	src, err := os.Open(source)
 	if err != nil {
 		return "", err
@@ -313,6 +313,7 @@ func copyEntryFile(ctx context.Context, source, target string, info fs.FileInfo)
 	hash := sha256.New()
 	writer := io.MultiWriter(dst, hash)
 	buffer := make([]byte, 256*1024)
+	var copied int64
 	for {
 		if err = CheckContext(ctx); err != nil {
 			return "", err
@@ -321,6 +322,10 @@ func copyEntryFile(ctx context.Context, source, target string, info fs.FileInfo)
 		if n > 0 {
 			if _, err = writer.Write(buffer[:n]); err != nil {
 				return "", err
+			}
+			copied += int64(n)
+			if len(progress) > 0 {
+				progress[0](copied)
 			}
 		}
 		if readErr == io.EOF {

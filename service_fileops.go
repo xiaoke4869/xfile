@@ -48,14 +48,7 @@ func (s *FileService) beginFileOperation() error {
 		return errors.New("请等待当前文件操作结束")
 	}
 	s.fileOperationRunning = true
-	if s.previewCancel != nil {
-		s.previewCancel()
-	}
-	s.plan = nil
-	s.scan = nil
-	s.targetEntries = nil
-	s.scanKey = ""
-	s.targetKey = ""
+	s.invalidatePreviewsLocked()
 	return nil
 }
 func (s *FileService) finishFileOperation() {

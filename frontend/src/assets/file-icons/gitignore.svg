@@ -1,6 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" role="img" aria-label="Git 配置">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" role="img" aria-label="Git 配置">
   <title>Git 配置</title>
-  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" fill="#B76141" fill-opacity=".035" stroke="#D09884" stroke-width=".9" stroke-linejoin="round"/>
-  <path d="M14 2v4.5A1.5 1.5 0 0 0 15.5 8H20" stroke="#D09884" stroke-width=".9" stroke-linejoin="round"/>
-  <g transform="translate(3 4.5) scale(.75)" color="#BE7154" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="7" r="1.7"/><circle cx="8" cy="17" r="1.7"/><circle cx="16" cy="7" r="1.7"/><path d="M8 8.7v6.6M16 8.7c0 4-8 1.5-8 5"/></g>
+  <defs><radialGradient id="xfile-paper-gitignore" gradientUnits="userSpaceOnUse" cx="21" cy="2" fx="21" fy="2" r="27"><stop offset="0" stop-color="#D07D55"/><stop offset=".18" stop-color="#D07D55"/><stop offset=".48" stop-color="#D3835D"/><stop offset=".74" stop-color="#DC9472"/><stop offset="1" stop-color="#EBB298"/></radialGradient><radialGradient id="xfile-fold-gitignore" gradientUnits="userSpaceOnUse" cx="21" cy="2" fx="21" fy="2" r="27"><stop offset="0" stop-color="#DDA185"/><stop offset="1" stop-color="#F1C8B5"/></radialGradient></defs>
+  <path d="M5.5 2H14l7 7v11.5a2 2 0 0 1-2 2h-14a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" fill="url(#xfile-paper-gitignore)" fill-rule="evenodd"/>
+  <path d="m14 2 7 7h-5a2 2 0 0 1-2-2Z" fill="url(#xfile-fold-gitignore)" fill-rule="evenodd"/>
+<circle cx="8.4" cy="9" r="1.8" fill="white" /><circle cx="8.4" cy="18.5" r="1.8" fill="white" /><circle cx="16" cy="9" r="1.8" fill="white" /><rect x="7.6" y="9" width="1.6" height="9.5" rx="0.4" fill="white" /><path d="M15.2 10h1.6v1.6c0 3.8-7.6 2.5-7.6 5.2H7.6c0-4.5 7.6-3.1 7.6-5.2Z" fill="white" fill-rule="evenodd" />
 </svg>

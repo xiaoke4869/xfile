@@ -1,6 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" role="img" aria-label="许可证">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" role="img" aria-label="许可证">
   <title>许可证</title>
-  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" fill="#96752A" fill-opacity=".035" stroke="#BBA575" stroke-width=".9" stroke-linejoin="round"/>
-  <path d="M14 2v4.5A1.5 1.5 0 0 0 15.5 8H20" stroke="#BBA575" stroke-width=".9" stroke-linejoin="round"/>
-  <g transform="translate(3 4.5) scale(.75)" color="#A1833F" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="m12 5.5 5.5 2v5c0 3-3 5-5.5 6-2.5-1-5.5-3-5.5-6v-5zM9 12l2 2 4-4"/></g>
+  <defs><radialGradient id="xfile-paper-license" gradientUnits="userSpaceOnUse" cx="21" cy="2" fx="21" fy="2" r="27"><stop offset="0" stop-color="#B0953F"/><stop offset=".18" stop-color="#B0953F"/><stop offset=".48" stop-color="#B69B48"/><stop offset=".74" stop-color="#C4AC60"/><stop offset="1" stop-color="#DECA8A"/></radialGradient><radialGradient id="xfile-fold-license" gradientUnits="userSpaceOnUse" cx="21" cy="2" fx="21" fy="2" r="27"><stop offset="0" stop-color="#C6B375"/><stop offset="1" stop-color="#E7D9AB"/></radialGradient></defs>
+  <path d="M5.5 2H14l7 7v11.5a2 2 0 0 1-2 2h-14a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" fill="url(#xfile-paper-license)" fill-rule="evenodd"/>
+  <path d="m14 2 7 7h-5a2 2 0 0 1-2-2Z" fill="url(#xfile-fold-license)" fill-rule="evenodd"/>
+<circle cx="12" cy="12.5" r="4.5" fill="white" /><path d="m8.5 15-1 5 4.5-2 4.5 2-1-5Z" fill="white" fill-rule="evenodd" /><circle cx="12" cy="12.5" r="2.4" fill="url(#xfile-paper-license)" /><circle cx="12" cy="12.5" r="1.2" fill="white" />
 </svg>

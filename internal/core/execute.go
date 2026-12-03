@@ -72,7 +72,7 @@ func AtomicJSON(path string, value any) error {
 	}
 	return os.Rename(name, path)
 }
-func HashFile(ctx context.Context, path string) (string, error) {
+func HashFile(ctx context.Context, path string, progress ...func(int64)) (string, error) {
 	if e := CheckParents(path); e != nil {
 		return "", e
 	}
@@ -97,6 +97,7 @@ func HashFile(ctx context.Context, path string) (string, error) {
 	}
 	h := sha256.New()
 	buf := make([]byte, 256*1024)
+	var readBytes int64
 	for {
 		if e := CheckContext(ctx); e != nil {
 			return "", e
@@ -104,6 +105,10 @@ func HashFile(ctx context.Context, path string) (string, error) {
 		n, e := f.Read(buf)
 		if n > 0 {
 			h.Write(buf[:n])
+			readBytes += int64(n)
+			if len(progress) > 0 {
+				progress[0](readBytes)
+			}
 		}
 		if e == io.EOF {
 			break

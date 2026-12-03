@@ -1,0 +1,52 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><title>双目录对比与合并回归</title></head><body><div id="app"></div>
+<script type="module">
+import {setTransport} from '@wailsio/runtime'
+window.webkit={messageHandlers:{external:{postMessage(){}}}}
+const calls=[],unhandled=[],pending=[]
+const entry=path=>({path,name:path.split('/').pop(),dir:true,link:false,size:0,modified:0})
+const longPath='/compare/'+('很长的目录名称'.repeat(30))
+const dirs=['/','/compare','/compare/left','/compare/right','/compare/denied',longPath]
+const fixture=window.compareFixture={calls,unhandled,pending,longPath,blocked:false,fail:false,delay:false,task:null,configs:[],plan:null}
+const side=(path,kind='file',size=4)=>({path,kind,size,modifiedNs:'1700000000000000000'})
+function plan(config,revision){
+ const target=config.direction==='left_to_right'?config.right:config.left,source=config.direction==='left_to_right'?config.left:config.right
+ const rows=[
+  {relative:'new.txt',left:side(config.left+'/new.txt'),right:null,status:'left_only',action:config.direction==='left_to_right'?'copy':'none',source:source+'/new.txt',target:target+'/new.txt',reason:''},
+  {relative:'same.txt',left:side(config.left+'/same.txt'),right:side(config.right+'/same.txt'),status:'same',action:'none',source:source+'/same.txt',target:target+'/same.txt',reason:''},
+  {relative:'different.txt',left:side(config.left+'/different.txt'),right:side(config.right+'/different.txt'),status:'different',action:config.conflict==='skip'?'skip':'copy',source:source+'/different.txt',target:target+(config.conflict==='skip'?'/different.txt':'/different__2.txt'),reason:'保留目标原文件'},
+ ]
+ if(fixture.many){const template=rows[0];rows.splice(0,rows.length,...Array.from({length:fixture.many},(_,i)=>({...template,relative:'bulk/'+String(i).padStart(4,'0')+'.txt'})))}
+ if(fixture.blocked)rows.push({relative:'blocked',left:side(config.left+'/blocked','directory'),right:side(config.right+'/blocked'),status:'type_conflict',action:'block',source:source+'/blocked',target:target+'/blocked',reason:'文件与目录互相占位'})
+ return {id:fixture.blocked?'':'plan-'+revision,revision,config:{...config},rows,issues:fixture.blocked?['blocked：文件与目录互相占位']:[],summary:{leftFiles:3,rightFiles:2,leftDirectories:0,rightDirectories:0,leftOnly:1,rightOnly:0,same:1,different:1,excluded:0,copyFiles:rows.filter(r=>r.action==='copy').length,createDirectories:0,skipped:config.conflict==='skip'?1:0,copyBytes:rows.filter(r=>r.action==='copy').length*4}}
+}
+fixture.finish=(status='succeeded')=>{const t=fixture.task;if(!t)throw new Error('no task');Object.assign(t,{status,phase:'已结束',moved:status==='succeeded'?t.total:1,doneBytes:4,error:status==='partial_failed'?'没有写入权限':''});t.items=[{source:'/compare/left/new.txt',target:'/compare/right/new.txt',error:status==='partial_failed'?'没有写入权限':''}];t.states=[{state:status==='succeeded'?'completed':'failed'}]}
+addEventListener('unhandledrejection',e=>unhandled.push(String(e.reason)))
+setTransport({async call(object,method,windowName,request){
+ if(object!==0)return
+ const name=request.methodName.split('.').pop(),args=request.args;calls.push({name,args})
+ if(name==='RecordSystemLog')return
+ if(name==='Home')return {home:'/compare/left',locations:[{name:'测试目录',path:'/compare/left'}]}
+ if(name==='Tasks')return fixture.task?[fixture.task]:[]
+ if(name==='EntryInfo'){if(!dirs.includes(args[0]))throw new Error('目录不存在');return entry(args[0])}
+ if(name==='List'){if(args[0]==='/compare/denied')throw new Error('没有读取权限');return dirs.filter(path=>path.slice(0,path.lastIndexOf('/'))===args[0]).map(entry)}
+ if(name==='CancelComparePreview')return
+ if(name==='PreviewCompare'){
+  fixture.configs.push({...args[0]})
+  if(fixture.fail)throw new Error('目录读取失败：没有权限')
+  const result=plan(args[0],args[1]);fixture.plan=result
+  if(fixture.delay)return new Promise(resolve=>pending.push(()=>resolve(result)))
+  return result
+ }
+ if(name==='StartCompare'){
+  if(args[0]!==fixture.plan?.id||args[1]!==fixture.plan.revision)throw new Error('计划版本不匹配')
+  fixture.task={id:'compare-task',operation:'compare_merge',status:'running',phase:'执行前重新核对',total:fixture.plan.summary.copyFiles,moved:0,bytes:fixture.plan.summary.copyBytes,doneBytes:0,copyBytes:0,started:new Date().toISOString(),items:[],states:[],directory:'/logs/compare-task'}
+  return {...fixture.task}
+ }
+ if(name==='Task'||name==='CompareTask'||name==='InspectTask')return structuredClone(fixture.task)
+ if(name==='Cancel'){fixture.finish('cancelled');return}
+ if(name==='OpenReports'||name==='ExportReports')return '/reports'
+ throw new Error('unexpected API: '+name)
+}})
+await import('../src/main.ts')
+fixture.state=document.querySelector('#app').__vue_app__._instance.setupState
+</script></body></html>

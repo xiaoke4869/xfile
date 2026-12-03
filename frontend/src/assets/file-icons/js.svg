@@ -1,6 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" role="img" aria-label="JavaScript">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" role="img" aria-label="JavaScript">
   <title>JavaScript</title>
-  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" fill="#A1832F" fill-opacity=".035" stroke="#C2AE78" stroke-width=".9" stroke-linejoin="round"/>
-  <path d="M14 2v4.5A1.5 1.5 0 0 0 15.5 8H20" stroke="#C2AE78" stroke-width=".9" stroke-linejoin="round"/>
-  <g transform="translate(3 4.5) scale(.75)" color="#AA8F44" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><text x="12" y="15.5" fill="currentColor" stroke="none" font-family="Arial,Helvetica,sans-serif" font-size="9" font-weight="600" text-anchor="middle">JS</text></g>
+  <defs><radialGradient id="xfile-paper-js" gradientUnits="userSpaceOnUse" cx="21" cy="2" fx="21" fy="2" r="27"><stop offset="0" stop-color="#B59F33"/><stop offset=".18" stop-color="#B59F33"/><stop offset=".48" stop-color="#BAA53C"/><stop offset=".74" stop-color="#C7B354"/><stop offset="1" stop-color="#DECD7E"/></radialGradient><radialGradient id="xfile-fold-js" gradientUnits="userSpaceOnUse" cx="21" cy="2" fx="21" fy="2" r="27"><stop offset="0" stop-color="#CABA6C"/><stop offset="1" stop-color="#E7DBA2"/></radialGradient></defs>
+  <path d="M5.5 2H14l7 7v11.5a2 2 0 0 1-2 2h-14a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" fill="url(#xfile-paper-js)" fill-rule="evenodd"/>
+  <path d="m14 2 7 7h-5a2 2 0 0 1-2-2Z" fill="url(#xfile-fold-js)" fill-rule="evenodd"/>
+<text x="12" y="17.6" fill="white" font-family="Arial,Helvetica,sans-serif" font-size="8.7" font-weight="700" text-anchor="middle" letter-spacing="-.25">JS</text>
 </svg>

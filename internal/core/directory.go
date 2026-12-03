@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -61,7 +62,7 @@ func CountDirectory(ctx context.Context, path string, progress func(DirectoryCou
 }
 
 // DirectoryText lists names without following directory or file symlinks.
-func DirectoryText(ctx context.Context, path string) (string, error) {
+func DirectoryText(ctx context.Context, path string, hidden bool) (string, error) {
 	root, err := Canonical(path)
 	if err != nil {
 		return "", err
@@ -73,7 +74,14 @@ func DirectoryText(ctx context.Context, path string) (string, error) {
 	if !info.IsDir() {
 		return "", fmt.Errorf("来源不是目录：%s", root)
 	}
-	entries, err := os.ReadDir(root)
+	readEntries := func(path string) ([]fs.DirEntry, error) {
+		entries, err := os.ReadDir(path)
+		if !hidden {
+			entries = slices.DeleteFunc(entries, func(entry fs.DirEntry) bool { return strings.HasPrefix(entry.Name(), ".") })
+		}
+		return entries, err
+	}
+	entries, err := readEntries(root)
 	if err != nil {
 		return "", err
 	}
@@ -120,7 +128,7 @@ func DirectoryText(ctx context.Context, path string) (string, error) {
 				if err := CheckParents(path); err != nil {
 					return err
 				}
-				children, err := os.ReadDir(path)
+				children, err := readEntries(path)
 				if err != nil {
 					return err
 				}
@@ -145,12 +153,12 @@ func DirectoryText(ctx context.Context, path string) (string, error) {
 }
 
 // WriteDirectoryText never replaces an existing file, including a symlink.
-func WriteDirectoryText(ctx context.Context, source, destination string) error {
+func WriteDirectoryText(ctx context.Context, source, destination string, hidden bool) error {
 	destination, err := Canonical(destination)
 	if err != nil {
 		return err
 	}
-	text, err := DirectoryText(ctx, source)
+	text, err := DirectoryText(ctx, source, hidden)
 	if err != nil {
 		return err
 	}

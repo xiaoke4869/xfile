@@ -1,6 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" role="img" aria-label="Illustrator">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" role="img" aria-label="Illustrator">
   <title>Illustrator</title>
-  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" fill="#AA7732" fill-opacity=".035" stroke="#C8A77A" stroke-width=".9" stroke-linejoin="round"/>
-  <path d="M14 2v4.5A1.5 1.5 0 0 0 15.5 8H20" stroke="#C8A77A" stroke-width=".9" stroke-linejoin="round"/>
-  <g transform="translate(3 4.5) scale(.75)" color="#B38547" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><text x="12" y="15.5" fill="currentColor" stroke="none" font-family="Arial,Helvetica,sans-serif" font-size="9" font-weight="600" text-anchor="middle">Ai</text></g>
+  <defs><radialGradient id="xfile-paper-illustrator" gradientUnits="userSpaceOnUse" cx="21" cy="2" fx="21" fy="2" r="27"><stop offset="0" stop-color="#C28B35"/><stop offset=".18" stop-color="#C28B35"/><stop offset=".48" stop-color="#C7923E"/><stop offset=".74" stop-color="#D3A457"/><stop offset="1" stop-color="#E8C382"/></radialGradient><radialGradient id="xfile-fold-illustrator" gradientUnits="userSpaceOnUse" cx="21" cy="2" fx="21" fy="2" r="27"><stop offset="0" stop-color="#D3AB6E"/><stop offset="1" stop-color="#EED4A5"/></radialGradient></defs>
+  <path d="M5.5 2H14l7 7v11.5a2 2 0 0 1-2 2h-14a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" fill="url(#xfile-paper-illustrator)" fill-rule="evenodd"/>
+  <path d="m14 2 7 7h-5a2 2 0 0 1-2-2Z" fill="url(#xfile-fold-illustrator)" fill-rule="evenodd"/>
+<text x="12" y="17.6" fill="white" font-family="Arial,Helvetica,sans-serif" font-size="8.8" font-weight="700" text-anchor="middle" letter-spacing="-.25">Ai</text>
 </svg>

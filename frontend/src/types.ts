@@ -22,3 +22,10 @@ export interface ArchivePlan {id:string;config:ArchiveConfig;files:Move[];existi
 
 export interface ArchiveTypeCategory {name:string;extensions:string}
 export interface ArchiveTypeRules {categories:ArchiveTypeCategory[];other:string;noExtension:string}
+
+export interface CompareConfig {left:string;right:string;direction:'left_to_right'|'right_to_left';conflict:'skip'|'keep_both'}
+export interface CompareSide {path:string;kind:'file'|'directory'|'excluded';size:number;modifiedNs:string}
+export interface CompareRow {relative:string;left:CompareSide|null;right:CompareSide|null;status:string;action:'none'|'copy'|'mkdir'|'skip'|'block';source:string;target:string;reason:string}
+export interface CompareSummary {leftFiles:number;rightFiles:number;leftDirectories:number;rightDirectories:number;leftOnly:number;rightOnly:number;same:number;different:number;excluded:number;copyFiles:number;createDirectories:number;skipped:number;copyBytes:number}
+export interface ComparePlan {id:string;revision:number;config:CompareConfig;rows:CompareRow[];issues:string[];summary:CompareSummary}
+export interface CompareProgress {revision:number;phase:string;entries:number;doneBytes:number;totalBytes:number}

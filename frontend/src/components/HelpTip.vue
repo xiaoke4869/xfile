@@ -39,8 +39,8 @@ onUnmounted(()=>{clearTimeout(timer);cleanup()})
 </template>
 
 <style scoped>
-.help-trigger{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;flex-shrink:0;width:22px;height:22px;padding:3px;border:0;border-radius:4px;background:transparent;color:#929eaf;cursor:help;line-height:1}
+.help-trigger{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;flex-shrink:0;width:22px;height:22px;padding:3px;border:0;border-radius:4px;background:transparent;color:var(--placeholder);cursor:help;line-height:1}
 .help-trigger svg{width:14px;height:14px}
-.help-trigger:hover,.help-trigger:focus-visible{color:var(--accent);background:#edf3ff}
-.help-tooltip{position:fixed;z-index:100;width:max-content;max-width:min(300px,calc(100vw - 24px));padding:10px 12px;border:1px solid #dfe5ee;border-radius:7px;background:#fff;color:#526178;box-shadow:0 4px 18px #253a6021;font:400 12px/1.75 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;overflow-wrap:anywhere}
+.help-trigger:hover,.help-trigger:focus-visible{color:var(--accent);background:var(--accent-subtle)}
+.help-tooltip{position:fixed;z-index:100;width:max-content;max-width:min(300px,calc(100vw - 24px));padding:10px 12px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--text-secondary);box-shadow:0 4px 18px #253a6021;font:400 12px/1.75 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;overflow-wrap:anywhere}
 </style>

@@ -61,10 +61,10 @@ defineExpose({show})
 .toast-layer{position:fixed;inset:0;margin:0;padding:0;border:0;width:100%;height:100%;max-width:none;max-height:none;background:transparent;overflow:visible;pointer-events:none;z-index:100;color:inherit}
 .toast-layer::backdrop{background:transparent;pointer-events:none}
 .toast-container{position:fixed;z-index:100;top:0;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:10px;width:max-content;max-width:100vw;max-height:100dvh;overflow:auto;pointer-events:none;padding:20px 16px 32px}
-.app-toast{display:flex;align-items:flex-start;gap:8px;max-width:min(320px,100%);padding:10px 18px;border:1px solid #e8eaed;border-radius:24px;background:#fff;color:#292b30;box-shadow:0 5px 18px #29354b18,0 1px 2px #29354b06;font-size:13px;line-height:20px;pointer-events:auto;transform-origin:50% 70%}
+.app-toast{display:flex;align-items:flex-start;gap:8px;max-width:min(320px,100%);padding:10px 18px;border:1px solid var(--line);border-radius:24px;background:var(--panel);color:var(--text);box-shadow:0 5px 18px #29354b18,0 1px 2px #29354b06;font-size:13px;line-height:20px;pointer-events:auto;transform-origin:50% 70%}
 .app-toast>svg{width:18px;height:18px;margin-top:1px;flex-shrink:0}
-.toast-success>svg{color:#32b44a}
-.toast-error>svg{color:#ed4337}
+.toast-success>svg{color:var(--success)}
+.toast-error>svg{color:var(--danger)}
 .toast-message{min-width:0;white-space:pre-line;overflow-wrap:anywhere}
 .toast-enter-active{animation:toast-slide-in .42s cubic-bezier(.16,1,.3,1)}
 .toast-leave-active{transition:opacity .18s ease-in,transform .18s ease-in;pointer-events:none}
