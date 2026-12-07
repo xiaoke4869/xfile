@@ -3,10 +3,7 @@ export default async function(page,origin='http://127.0.0.1:5173'){
  page.on('pageerror',error=>errors.push(error.message))
  const root=()=>page.locator('.compare-page:visible')
  async function fresh(){
-  await page.goto(origin+'/tests/compare-directories.html')
-  await page.waitForFunction(()=>window.compareFixture?.state?.path==='/compare/left')
-  await page.getByRole('button',{name:'功能',exact:true}).click()
-  await page.getByRole('menuitem',{name:'双目录对比与合并',exact:true}).click()
+  await page.goto(origin+'/tests/compare-directories.html?feature=compare')
   await root().getByRole('button',{name:'合并到右目录',exact:true}).waitFor()
  }
  async function selectRight(path='/compare/right'){

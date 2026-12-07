@@ -30,7 +30,7 @@ export default async function(page,origin='http://127.0.0.1:5173'){
  await page.setViewportSize({width:1000,height:680})
  await fresh('mac','72')
  near(await width(),180,'旧配置没有迁移到最小宽度')
- assert(await page.evaluate(()=>localStorage.getItem('xfile.sidebarWidth'))==='180','迁移宽度未保存')
+ assert(await page.evaluate(()=>window.sidebarFixture.saved.width)===180,'迁移宽度未保存')
  assert(!await page.locator('.sidebar-compact').count(),'仍存在图标栏模式')
  await drag(-1)
  near(await width(),180,'最小宽度左拖 1px 改变了侧栏宽度')
@@ -118,7 +118,7 @@ export default async function(page,origin='http://127.0.0.1:5173'){
    const button=await toggle().boundingBox()
    assert(button.x===(platform==='mac'?100:16)&&button.x+button.width<180,'按钮侵入侧栏边界或红绿灯预留空间')
    near(button.y+button.height/2,platform==='mac'?26:30,'侧栏按钮垂直中心错误')
-   for(const view of ['files','tasks','merge','structure','archive','directories']){
+   for(const view of ['files','tasks']){
     await page.evaluate(view=>{window.dragFixture.state.view=view},view);await frame()
     for(const hidden of [false,true]){
      await page.evaluate(hidden=>{const state=window.dragFixture.state;if(state.sidebarHidden!==hidden)state.toggleSidebar()},hidden);await frame()
@@ -139,19 +139,19 @@ export default async function(page,origin='http://127.0.0.1:5173'){
    if(platform==='mac')assert(await page.locator('.window-drag-region').evaluate(element=>getComputedStyle(element).getPropertyValue('--wails-draggable').trim()==='drag'),'macOS 窗口拖拽区域丢失')
   }
  }
- checks.push('macOS/Windows、1000px/1360px、全部六类页面展开/隐藏时顶部避让及内容铺满')
+ checks.push('macOS/Windows、1000px/1360px、文件浏览和任务页展开/隐藏时顶部避让及内容铺满')
 
  await page.setViewportSize({width:1800,height:860});await fresh()
- await page.evaluate(async()=>{const f=window.dragFixture;await f.compact();await f.state.splitPane();f.state.panes[0].selected=[f.initial.find(entry=>entry.path==='/drag/10-a.txt')];f.state.panes[1].search='receiver';f.state.config.target='/kept-target'})
- const before=await page.evaluate(()=>{const s=window.dragFixture.state;return JSON.stringify({panes:s.panes,active:s.activePaneId,config:s.config})})
+ await page.evaluate(async()=>{const f=window.dragFixture;await f.compact();await f.state.splitPane();f.state.panes[0].selected=[f.initial.find(entry=>entry.path==='/drag/10-a.txt')];f.state.panes[1].search='receiver'})
+ const before=await page.evaluate(()=>{const s=window.dragFixture.state;return JSON.stringify({panes:s.panes,active:s.activePaneId})})
  await toggle().click();await toggle().click()
- assert(await page.evaluate(()=>{const s=window.dragFixture.state;return JSON.stringify({panes:s.panes,active:s.activePaneId,config:s.config})})===before,'隐藏恢复改变了分屏、目录、选择或配置')
+ assert(await page.evaluate(()=>{const s=window.dragFixture.state;return JSON.stringify({panes:s.panes,active:s.activePaneId})})===before,'隐藏恢复改变了分屏、目录、选择或配置')
  const bounds=await page.locator('.pane-resizer').boundingBox()
  await page.mouse.move(bounds.x+3,bounds.y+150);await page.mouse.down();await page.mouse.move(bounds.x+40,bounds.y+150)
  await page.evaluate(()=>window.dragFixture.state.toggleSidebar());await page.mouse.up();await frame()
  assert(!await page.locator('.pane-resizing,.sidebar-resizing,.file-drag-preview').count(),'隐藏后布局调整状态残留')
  assert((await page.locator('.file-panel').evaluateAll(elements=>elements.map(element=>element.getBoundingClientRect().width))).every(width=>width>=480),'隐藏后分屏小于最小宽度')
  assert(await page.evaluate(()=>window.dragFixture.calls.every(call=>!['TransferEntries','GroupFiles','DeleteEntries'].includes(call.name))),'侧栏切换触发文件操作')
- checks.push('分屏/目录/选择/配置保留、布局调整取消和无文件写入')
+ checks.push('分屏/目录/选择保留、布局调整取消和无文件写入')
  return checks
 }

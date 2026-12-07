@@ -4,6 +4,7 @@
 <body><div id="app"></div>
 <script type="module">
 import { setTransport } from '@wailsio/runtime'
+import { mockSidebar } from './sidebar-fixture.mjs'
 import { nextTick } from 'vue'
 window.webkit={messageHandlers:{external:{postMessage(){}}}}
 const filename='中文文件 空格 VeryLongFileName_'.repeat(14)+'.txt'
@@ -13,6 +14,7 @@ const calls=[],copied=[]
 setTransport({async call(object,method,windowName,data){
  if(object===1&&method===0){copied.push(data.text);return}
  if(object!==0)return
+ const sidebar=mockSidebar(data);if(sidebar)return sidebar.value
  if(data.methodName?.endsWith('.RecordSystemLog'))return
  const name=data.methodName.split('.').pop();calls.push(name)
  if(name==='Home')return {home:'/paths',locations:[]}
@@ -23,7 +25,7 @@ setTransport({async call(object,method,windowName,data){
  if(name==='ExportReports')return '/export/report.md'
  throw new Error('意外接口：'+name)
 }})
-await import('../src/main.ts')
+await (await import('../src/main.ts')).ready
 const state=document.querySelector('#app').__vue_app__._instance.setupState
 const flush=async()=>{for(let i=0;i<20;i++)await nextTick();await new Promise(requestAnimationFrame)}
 const assert=(value,message)=>{if(!value)throw new Error(message)}

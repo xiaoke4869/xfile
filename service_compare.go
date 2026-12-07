@@ -11,6 +11,9 @@ import (
 
 // Caller holds mu. Every write invalidates all read-only plans, including late results.
 func (s *FileService) invalidatePreviewsLocked() {
+	for _, state := range s.mergePreviews {
+		state.invalidate()
+	}
 	if s.previewCancel != nil {
 		s.previewCancel()
 		s.previewCancel = nil

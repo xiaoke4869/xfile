@@ -134,7 +134,7 @@ function invalidate(){
 function cancelScan(){invalidate();error.value='';scanNotice.value='扫描已取消，可重新预览。'}
 function schedule(){
  invalidate();error.value='';scanNotice.value='';result.value=undefined;detail.value=undefined
- if(!props.active||working.value||typesBlocking.value||!config.source||!config.target.trim())return
+ if(!props.active||props.running||working.value||typesBlocking.value||!config.source||!config.target.trim())return
  loading.value=true
  const id=revision,args={...config}
  timer=setTimeout(async()=>{
@@ -210,7 +210,7 @@ async function open(source:string){
  closeTypes();invalidate();automaticTarget=true;config.source=source;config.target=defaultTarget(source);result.value=undefined;detail.value=undefined;tab.value='tree';typeDraft.value=undefined;savedTypes.value='';typesError.value='';typesNotice.value='';await nextTick();if(typeUsed.value){if(!typesLoading.value)void loadTypes()}else schedule()
 }
 function choose(which:'source'|'target'){
- if(working.value||props.running)return
+ if(working.value)return
  pickerFor=which;picker.value?.open(config.source)
 }
 function selectedDirectory(path:string){
@@ -272,9 +272,11 @@ async function start(){
  try{const task=await api<Task>('StartArchive',args,plan.id);result.value=task;emit('task',task);void readTask(task.id)}
  catch(e){error.value=friendlyError(e);preview.value=undefined;working.value=false;emit('busy',false)}
 }
-async function cancel(){cancelling.value=true;try{await api('Cancel')}catch(e){error.value=friendlyError(e);cancelling.value=false}}
+async function cancel(){cancelling.value=true;try{await api('Cancel',result.value?.id)}catch(e){error.value=friendlyError(e);cancelling.value=false}}
 function back(){if(!working.value&&!typesSaving.value)emit('back')}
-defineExpose({open})
+function refresh(){if(!working.value&&!result.value)schedule()}
+watch(()=>props.running,value=>{if(!working.value){if(value)invalidate();else refresh()}})
+defineExpose({open,refresh})
 onUnmounted(()=>{disposed=true;typesRevision++;invalidate();clearTimeout(poll)})
 </script>
 
@@ -283,15 +285,15 @@ onUnmounted(()=>{disposed=true;typesRevision++;invalidate();clearTimeout(poll)})
   <FeatureHeader title="按属性归档" title-id="archive-title" :disabled="working||typesSaving" @back="back"/>
   <div class="merge-workspace">
    <section v-scrollbars class="config-panel" aria-label="归档配置">
-    <fieldset :disabled="working||running||typesSaving">
-     <div class="form-section"><h2>来源目录</h2><DirectoryCard :path="config.source" :disabled="working||running||typesSaving" @choose="choose('source')"/><label class="inline-check"><input v-model="config.recursive" type="checkbox"/>包含子目录中的文件</label><label class="inline-check"><input v-model="config.hidden" type="checkbox"/>包含隐藏文件和目录</label><p class="archive-hint archive-limits">来源与目标合计最多扫描 10,000 个文件及目录，每次最长 30 秒。超限时请缩小目录或关闭递归。</p></div>
-     <div class="form-section"><h2>目标目录</h2><div class="target-input"><input v-model="config.target" @input="automaticTarget=false" aria-label="归档目标目录" placeholder="选择目录或输入新目录路径"/><button type="button" class="icon-button" aria-label="选择目标目录" title="选择目标目录" :disabled="working||running||typesSaving" @click="choose('target')"><FolderOpened/></button></div><p class="archive-hint">不存在的目录在执行时创建，来源空目录保留。</p></div>
-     <div class="form-section"><h2>分类规则</h2><label class="form-label">主分类<AppSelect v-model="config.primary" :options="dimensions" :disabled="working||running||typesSaving" aria-label="主分类"/></label><button v-if="config.primary==='type'" class="text-button type-config-entry" :disabled="working||running||typesSaving" @click="editTypes">编辑类型配置</button><label class="form-label">次级分类<AppSelect v-model="config.secondary" :options="secondaryOptions" :disabled="working||running||typesSaving" aria-label="次级分类"/></label><button v-if="config.secondary==='type'" class="text-button type-config-entry" :disabled="working||running||typesSaving" @click="editTypes">编辑类型配置</button><label v-if="dateUsed" class="form-label">修改日期分组<AppSelect v-model="config.dateGranularity" :options="dateOptions" :disabled="working||running||typesSaving" aria-label="修改日期分组"/></label><p v-if="config.primary==='size'||config.secondary==='size'" class="archive-hint">小于 1 MiB、1–10 MiB、10–100 MiB、100 MiB–1 GiB、至少 1 GiB；每档包含下限，不含上限。</p></div>
-     <div v-if="typeUsed&&!typesOpen&&(typesLoading||typesError)" class="types-feedback" :class="{'error-text':!!typesError}" :role="typesError?'alert':'status'"><span>{{typesLoading?'正在读取类型配置…':typesError}}</span><button v-if="typesError" class="text-button" :disabled="typesLoading||working" @click="loadTypes">重新读取</button></div><p v-if="typeUsed&&typesNotice&&!typesOpen" class="types-saved" role="status">{{typesNotice}}</p><div class="form-section"><h2>重名处理</h2><AppSelect v-model="config.duplicate" :options="duplicateOptions" :disabled="working||running||typesSaving" aria-label="归档重名处理"/></div>
+    <fieldset :disabled="working||typesSaving">
+     <div class="form-section"><h2>来源目录</h2><DirectoryCard :path="config.source" :disabled="working||typesSaving" @choose="choose('source')"/><label class="inline-check"><input v-model="config.recursive" type="checkbox"/>包含子目录中的文件</label><label class="inline-check"><input v-model="config.hidden" type="checkbox"/>包含隐藏文件和目录</label><p class="archive-hint archive-limits">来源与目标合计最多扫描 10,000 个文件及目录，每次最长 30 秒。超限时请缩小目录或关闭递归。</p></div>
+     <div class="form-section"><h2>目标目录</h2><div class="target-input"><input v-model="config.target" @input="automaticTarget=false" aria-label="归档目标目录" placeholder="选择目录或输入新目录路径"/><button type="button" class="icon-button" aria-label="选择目标目录" title="选择目标目录" :disabled="working||typesSaving" @click="choose('target')"><FolderOpened/></button></div><p class="archive-hint">不存在的目录在执行时创建，来源空目录保留。</p></div>
+     <div class="form-section"><h2>分类规则</h2><label class="form-label">主分类<AppSelect v-model="config.primary" :options="dimensions" :disabled="working||typesSaving" aria-label="主分类"/></label><button v-if="config.primary==='type'" class="text-button type-config-entry" :disabled="working||typesSaving" @click="editTypes">编辑类型配置</button><label class="form-label">次级分类<AppSelect v-model="config.secondary" :options="secondaryOptions" :disabled="working||typesSaving" aria-label="次级分类"/></label><button v-if="config.secondary==='type'" class="text-button type-config-entry" :disabled="working||typesSaving" @click="editTypes">编辑类型配置</button><label v-if="dateUsed" class="form-label">修改日期分组<AppSelect v-model="config.dateGranularity" :options="dateOptions" :disabled="working||typesSaving" aria-label="修改日期分组"/></label><p v-if="config.primary==='size'||config.secondary==='size'" class="archive-hint">小于 1 MiB、1–10 MiB、10–100 MiB、100 MiB–1 GiB、至少 1 GiB；每档包含下限，不含上限。</p></div>
+     <div v-if="typeUsed&&!typesOpen&&(typesLoading||typesError)" class="types-feedback" :class="{'error-text':!!typesError}" :role="typesError?'alert':'status'"><span>{{typesLoading?'正在读取类型配置…':typesError}}</span><button v-if="typesError" class="text-button" :disabled="typesLoading||working" @click="loadTypes">重新读取</button></div><p v-if="typeUsed&&typesNotice&&!typesOpen" class="types-saved" role="status">{{typesNotice}}</p><div class="form-section"><h2>重名处理</h2><AppSelect v-model="config.duplicate" :options="duplicateOptions" :disabled="working||typesSaving" aria-label="归档重名处理"/></div>
     </fieldset>
    </section>
    <section class="preview-panel" aria-label="归档预览" :aria-busy="loading">
-    <div class="preview-heading"><div><h2>结果预览</h2><p :title="config.target">{{config.target||'请选择目标目录'}}</p></div><button v-if="loading" class="button small" @click="cancelScan">取消扫描</button><button v-else class="button small" :disabled="working||running||!config.target.trim()" @click="schedule"><Refresh/>刷新预览</button></div>
+    <div class="preview-heading"><div><h2>结果预览</h2><p :title="config.target">{{config.target||'请选择目标目录'}}</p></div><button v-if="loading" class="button small" @click="cancelScan">取消扫描</button><button v-else class="button small" :disabled="working||!config.target.trim()" @click="schedule"><Refresh/>刷新预览</button></div>
     <div class="preview-tabs"><button :class="{active:tab==='tree'}" @click="tab='tree'">目录结构</button><button :class="{active:tab==='changes'}" @click="tab='changes'">变更明细</button><button :class="{active:tab==='excluded'}" @click="tab='excluded'">排除项 {{preview?.excluded.length||0}}</button><span v-if="loading" class="updating"><Loading class="spin"/>正在更新…</span><div v-if="tab==='tree'" class="archive-tree-actions" role="group" aria-label="目录树操作"><button type="button" class="text-button" :disabled="treeControlsDisabled" @click="setTreeExpanded(true)">全部展开</button><button type="button" class="text-button" :disabled="treeControlsDisabled" @click="setTreeExpanded(false)">全部收起</button></div></div>
 
     <div v-if="error||preview?.issues.length" class="archive-errors inline-error" role="alert"><p v-if="error">{{error}}</p><VirtualList v-if="preview?.issues.length" :items="preview.issues" :row-height="36" :reset-key="preview.id" :style="{height:Math.min(preview.issues.length*36,108)+'px',flex:'none'}"><template #default="{item}"><p class="archive-issue ellipsis" :title="item">{{item}}</p></template></VirtualList></div>
@@ -320,7 +322,7 @@ onUnmounted(()=>{disposed=true;typesRevision++;invalidate();clearTimeout(poll)})
    <form @submit.prevent="saveTypes">
     <header class="types-dialog-heading"><div><h2 id="archive-types-title">文件类型配置</h2><p>设置文件后缀与归档目录的对应关系。</p></div><button type="button" class="icon-button" aria-label="关闭类型配置" :disabled="typesSaving" @click="cancelTypes"><Close/></button></header>
     <div v-if="typesLoading||typesError" class="types-feedback" :class="{'error-text':!!typesError}" :role="typesError?'alert':'status'"><span>{{typesLoading?'正在读取类型配置…':typesError}}</span><button v-if="typesError&&!typeDraft" type="button" class="text-button" :disabled="typesLoading||typesSaving" @click="loadTypes">重新读取</button></div>
-    <fieldset v-if="typeDraft" class="types-workspace" :disabled="working||running||typesSaving||typesLoading">
+    <fieldset v-if="typeDraft" class="types-workspace" :disabled="working||typesSaving||typesLoading">
      <aside class="types-sidebar">
       <div class="types-list-heading"><h3>文件分类 <span>{{typeDraft.categories.length+2}}</span></h3><button type="button" class="button small" @click="addType"><Plus/>新增分类</button></div>
       <div ref="typesBody" v-scrollbars="'y'" class="types-category-list" role="listbox" aria-label="文件分类" @keydown="navigateTypes">
@@ -356,7 +358,7 @@ onUnmounted(()=>{disposed=true;typesRevision++;invalidate();clearTimeout(poll)})
     </fieldset>
     <div v-else class="types-loading empty-state"><h3>{{typesLoading?'正在读取配置…':'类型配置未加载'}}</h3></div>
     <div v-if="deletedType" class="types-undo" role="status"><span>已删除“{{deletedType.category.name||'未命名分类'}}”</span><button type="button" class="text-button" :disabled="typesSaving" @click="undoDeleteType">撤销删除</button></div>
-    <footer class="types-actions"><span role="status">{{typesSaving?'正在保存…':typeDirty?'有未保存的修改':'已保存到本地'}}</span><button type="button" class="button small" :disabled="typesSaving" @click="cancelTypes">取消</button><button type="submit" class="button small primary" :disabled="!typeDirty||working||running||typesSaving||typesLoading">{{typesSaving?'正在保存…':'保存配置'}}</button></footer>
+    <footer class="types-actions"><span role="status">{{typesSaving?'正在保存…':typeDirty?'有未保存的修改':'已保存到本地'}}</span><button type="button" class="button small" :disabled="typesSaving" @click="cancelTypes">取消</button><button type="submit" class="button small primary" :disabled="!typeDirty||working||typesSaving||typesLoading">{{typesSaving?'正在保存…':'保存配置'}}</button></footer>
    </form>
   </dialog>
   <MoveDirectoryPicker ref="picker" purpose="select" @select="selectedDirectory"/>

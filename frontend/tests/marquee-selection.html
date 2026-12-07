@@ -6,6 +6,7 @@
      The companion check uses real pointer input, including pointer capture. -->
 <script type="module">
 import { setTransport } from '@wailsio/runtime'
+import { mockSidebar } from './sidebar-fixture.mjs'
 import { nextTick } from 'vue'
 window.webkit={messageHandlers:{external:{postMessage(){}}}}
 const entry=(path,dir=false,link=false)=>({path,name:path.split('/').pop(),dir,link,size:10,modified:0})
@@ -15,6 +16,7 @@ const children=[child,entry(folder.path+'/nested.txt')],grandchild=entry(child.p
 const calls=[]
 setTransport({async call(object,method,windowName,request){
  if(object!==0)return
+ const sidebar=mockSidebar(request);if(sidebar)return sidebar.value
  if(request.methodName?.endsWith('.RecordSystemLog'))return
  const name=request.methodName.split('.').pop(),path=request.args[0];calls.push({name,path})
  if(name==='Home')return {home:'/marquee',locations:[]}
@@ -24,7 +26,7 @@ setTransport({async call(object,method,windowName,request){
  if(name==='OpenFile')return
  throw new Error('不应调用：'+name)
 }})
-await import('../src/main.ts')
+await (await import('../src/main.ts')).ready
 for(let i=0;i<16;i++)await nextTick()
 window.marqueeFixture={state:document.querySelector('#app').__vue_app__._instance.setupState,roots,folder,child,children,grandchild,calls}
 </script></body></html>

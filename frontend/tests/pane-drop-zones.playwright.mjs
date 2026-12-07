@@ -14,6 +14,7 @@ export default async function(page,origin='http://127.0.0.1:5173',screenshots=''
  const finish=async()=>{const value=await page.evaluate(()=>window.dragFixture.finish());await frame();return value}
  const cancel=async()=>{await page.keyboard.press('Escape');await release();assert(!await request(),'取消仍然提交操作')}
  const colors=locator=>locator.locator('td').evaluateAll(cells=>cells.map(td=>getComputedStyle(td).backgroundColor))
+ const highlightColor=(token='--accent-soft')=>page.evaluate(token=>{const probe=document.createElement('span');probe.style.backgroundColor=`var(${token})`;document.body.appendChild(probe);const color=getComputedStyle(probe).backgroundColor;probe.remove();return color},token)
  const a='/drag/10-a.txt',b='/drag/11-b.txt',target='/drag/00-target',sub=target+'/sub',receiver=target+'/receiver.txt',source='/drag/01-source'
  const checks=[]
  const fresh=async()=>{
@@ -63,7 +64,8 @@ export default async function(page,origin='http://127.0.0.1:5173',screenshots=''
   assert(await page.locator('.drop-group,.drop-folder').count()===0,'非图标文字区域仍触发条目操作')
   assert((await page.locator('.file-drag-preview').textContent()).includes('移动 1 个项目'),'当前目录数量提示错误')
   const backgrounds=await panel(1).locator('tbody tr').evaluateAll(rows=>rows.slice(0,8).flatMap(row=>[...row.children].map(td=>getComputedStyle(td).backgroundColor)))
-  assert(backgrounds.every(color=>color==='rgb(244, 248, 255)'),'奇偶行或悬停遮断当前目录高亮')
+  const highlight=await highlightColor('--accent-subtle')
+  assert(backgrounds.every(color=>color===highlight),'奇偶行或悬停遮断当前目录高亮')
   assert(await panel(1).locator('.directory-drop-outline').evaluate(el=>{const s=getComputedStyle(el),r=el.getBoundingClientRect(),list=el.previousElementSibling.getBoundingClientRect();return s.borderTopWidth==='2px'&&s.borderBottomWidth==='2px'&&s.pointerEvents==='none'&&r.top===list.top&&r.bottom===list.bottom}),'当前目录缺少独立于滚动内容的连续边框')
   if(screenshots&&column===0)await page.screenshot({path:screenshots+'/current-directory.png'})
   await release();const job=await request()
@@ -86,10 +88,11 @@ export default async function(page,origin='http://127.0.0.1:5173',screenshots=''
   if(selected){await page.evaluate(path=>{const f=window.dragFixture;f.state.panes[1].selected=[f.listing.find(e=>e.path===path)]},path);await frame()}
   await begin(await name(0,a),await name(1,path))
   assert(await row(1,path).evaluate((el,kind)=>el.classList.contains('drop-'+kind),kind),'条目名称落点未识别')
-  assert((await colors(row(1,path))).every(color=>color==='rgb(234, 242, 255)'),'奇偶/选中/悬停行覆盖条目蓝色高亮')
+  const highlight=await highlightColor()
+  assert((await colors(row(1,path))).every(color=>color===highlight),'奇偶/选中/悬停行覆盖条目蓝色高亮')
   if(screenshots&&kind==='group'&&selected)await page.screenshot({path:screenshots+'/group-highlight.png'})
   await cancel()
-  assert(!(await colors(row(1,path))).includes('rgb(234, 242, 255)'),'取消后条目高亮残留')
+  assert(!(await colors(row(1,path))).includes(highlight),'取消后条目高亮残留')
  }
  for(const icon of [true,false]){
   await fresh();await choose([a,b]);await begin(await name(0,a),icon?await center(row(1,receiver).locator('.file-icon')):await gap(1,receiver))

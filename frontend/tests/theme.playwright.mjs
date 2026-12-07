@@ -83,8 +83,8 @@ export default async function(page,origin='http://127.0.0.1:5173'){
    assert(contrast.every(pair=>pair.ratio>=4.5),mode+' 对比度不足：'+JSON.stringify(contrast.filter(pair=>pair.ratio<4.5)))
    for(const size of [{width:1000,height:680},{width:1360,height:880}]){
     await page.setViewportSize(size)
-    await page.getByRole('button',{name:'功能',exact:true}).click()
-    await page.getByRole('menuitem',{name:'按属性归档',exact:true}).click()
+    await page.goto(origin+'/tests/feature-pages.html?feature=archive')
+    await page.getByRole('textbox',{name:'归档目标目录',exact:true}).waitFor()
     const input=page.getByRole('textbox',{name:'归档目标目录',exact:true})
     await input.click()
     assert(await input.evaluate(el=>getComputedStyle(el).outlineStyle)==='none','鼠标聚焦出现外框')
@@ -99,7 +99,7 @@ export default async function(page,origin='http://127.0.0.1:5173'){
     await page.keyboard.press('Escape')
     const layout=await page.evaluate(()=>({width:innerWidth,overflow:document.documentElement.scrollWidth,buttons:[...document.querySelectorAll('.settings-trigger,.workspace-header button')].filter(el=>el.getClientRects().length).map(el=>{const r=el.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom}})}))
     assert(layout.overflow<=layout.width&&layout.buttons.every(r=>r.left>=0&&r.right<=size.width&&r.top>=0&&r.bottom<=size.height),'窗口布局溢出')
-    await page.getByRole('button',{name:'返回文件浏览',exact:true}).click()
+    await page.goto(origin+'/tests/feature-pages.html');await ready()
    }
    await page.getByRole('button',{name:'设置',exact:true}).click()
    await page.getByRole('menuitem',{name:'关于 XFile',exact:true}).click()

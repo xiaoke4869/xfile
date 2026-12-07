@@ -18,7 +18,7 @@ export default async function(page,origin='http://127.0.0.1:5173'){
  const release=async()=>{await page.mouse.up();await frame()}
  const finish=async(failure='')=>{const result=await page.evaluate(failure=>window.dragFixture.finish(failure),failure);await frame();return result}
  const request=()=>page.evaluate(()=>{const r=window.dragFixture.request;return r?{name:r.name,args:r.args,paths:r.paths}:null})
- const noDrag=async()=>assert(await page.locator('.file-drag-preview,.drop-folder,.drop-group,.drop-favorite,.drop-current-directory,.drag-source,.selection-marquee').count()===0,'拖拽状态未清理')
+ const noDrag=async()=>assert(await page.locator('.file-drag-preview,.drop-folder,.drop-group,#sidebar-favorites.collecting,.drop-current-directory,.drag-source,.selection-marquee').count()===0,'拖拽状态未清理')
  const a='/drag/10-a.txt',b='/drag/11-b.txt',c='/drag/12-c.txt',folder='/drag/00-target',source='/drag/01-source',other='/drag/02-other'
  await page.setViewportSize({width:1100,height:760})
  await page.goto(origin+'/tests/file-drag.html');await page.waitForFunction(()=>window.dragFixture);await frame()
@@ -91,34 +91,16 @@ export default async function(page,origin='http://127.0.0.1:5173'){
  await choose([receiver]);await moveTo(receiver,await blankPoint());await page.keyboard.press('Escape');await release();assert(!await request(),'空白落点取消后仍移动');await noDrag()
  checks.push('展开内容拖至当前目录空白、混合多选、跳过根层项目及数量、表头排除、取消和日志')
 
- const favorites=async()=>{await page.evaluate(()=>{window.dragFixture.state.favorites=['/saved','/drag','/drag/00-target','/drag/00-target/sub','/missing']});await frame()}
- const favorite=path=>page.locator(`[data-drop-directory="${path}"]`)
- const center=async locator=>{const box=await locator.boundingBox();return {x:box.x+12,y:box.y+box.height/2}}
- for(const paths of [[a],[a,b],[source,other],[a,source]]){
-  await reset();await favorites();await choose(paths);await moveTo(paths[0],await center(favorite('/saved')))
-  assert(await favorite('/saved').evaluate(el=>el.classList.contains('drop-favorite')),'收藏目标未高亮')
-  assert((await page.locator('.file-drag-preview').textContent()).includes(`移动 ${paths.length} 个项目`),'收藏移动数量错误')
-  await release();const job=await request();assert(job?.args[1]==='/saved'&&JSON.stringify(job.paths)===JSON.stringify(paths),'收藏移动参数错误')
-  await finish();await noDrag();assert(await page.evaluate(()=>window.dragFixture.state.path==='/drag'),'拖到收藏后自动导航')
- }
- await compact();await favorites();await choose([receiver,a]);await moveTo(receiver,await center(favorite('/drag')));await release()
- assert(JSON.stringify((await request()).paths)===JSON.stringify([receiver]),'收藏当前目录未跳过已有项目');await finish()
- for(const [paths,target] of [[[a],'/drag'],[[folder],folder],[[folder],sub]]){
-  await reset();await favorites();await choose(paths);await moveTo(paths[0],await center(favorite(target)));await release();assert(!await request(),'收藏自身/子目录/原目录触发了移动');await noDrag()
- }
- await reset();await favorites();await choose([a])
- for(const locator of [page.getByRole('button',{name:'取消收藏 saved',exact:true}),page.getByRole('button',{name:'系统目录',exact:true})]){
-  await moveTo(a,await center(locator));await release();assert(!await request(),'收藏取消按钮或系统常用位置接收了拖拽')
- }
- await moveTo(a,await center(favorite('/saved')));await page.keyboard.press('Escape');await release();assert(!await request(),'收藏拖拽取消后仍移动');await noDrag()
- await moveTo(a,await center(favorite('/missing')));await release();await finish('missing')
- assert(await page.evaluate(()=>window.dragFixture.listing.some(e=>e.path==='/drag/10-a.txt')&&window.dragFixture.logs[0].status==='failed'),'失效收藏未保留来源或失败日志')
- await reset();await favorites();await choose([a,b]);await moveTo(a,await center(favorite('/saved')));await release()
- const favoriteWrites=await page.evaluate(()=>window.dragFixture.calls.filter(c=>c.name==='TransferEntries').length)
- await moveTo(b,await center(favorite('/saved')));await release()
- assert(await page.evaluate(()=>window.dragFixture.calls.filter(c=>c.name==='TransferEntries').length)===favoriteWrites,'忙碌时重复向收藏移动')
- await finish(b);assert(await page.evaluate(()=>window.dragFixture.listing.some(e=>e.path==='/drag/11-b.txt')&&window.dragFixture.logs[0].status==='partial_failed'),'收藏部分失败未保留来源或日志')
- checks.push('收藏目录单/多文件、目录和混选移动，原目录跳过、自身/子目录及非落点保护、取消和失效目标日志')
+ // Sidebar drops add shortcuts; file movement remains inside the file panes.
+ await reset();await choose([a,b])
+ const hint=await page.locator('.favorite-drop-hint').boundingBox()
+ await moveTo(a,{x:hint.x+20,y:hint.y+hint.height/2})
+ assert(await page.locator('#sidebar-favorites.collecting').count()===1,'收藏区未高亮')
+ assert((await page.locator('.file-drag-preview').textContent()).includes('收藏 2 个项目'),'收藏数量错误')
+ await release();await page.waitForFunction(()=>!window.dragFixture.state.favoriteBusy)
+ assert(!await request()&&await page.evaluate(()=>['/drag/10-a.txt','/drag/11-b.txt'].every(path=>window.dragFixture.state.favorites.some(f=>f.path===path))),'收藏触发移动或没有添加快捷方式')
+ await noDrag()
+ checks.push('侧边栏落点只添加收藏，不执行文件移动')
 
  const invalid=async(paths,from,to)=>{await reset();await choose(paths);await begin(from,to);assert(!await page.locator('.drop-folder,.drop-group').count(),'非法目标高亮');await release();assert(!await request(),'非法拖放执行了操作');await noDrag()}
  await invalid([a],a,a)

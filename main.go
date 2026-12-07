@@ -38,6 +38,7 @@ func run() (exitCode int) {
 		Name: "XFile", Description: "本地文件浏览与批量归并", Services: []application.Service{application.NewService(service)},
 		Assets:       application.AssetOptions{Handler: application.BundledAssetFileServer(assets)},
 		Mac:          application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
+		ShouldQuit:   service.shouldQuit,
 		Logger:       logger,
 		LogLevel:     slog.LevelWarn,
 		MarshalError: func(err error) []byte { logger.Error("service error", "error", err); return nil },
@@ -47,15 +48,7 @@ func run() (exitCode int) {
 		},
 	})
 	service.app = app
-	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title: "XFile", Width: 1360, Height: 880, MinWidth: 1000, MinHeight: 680, URL: "/",
-		Mac: application.MacWindow{
-			TitleBar:   application.MacTitleBarHiddenInset,
-			Backdrop:   application.MacBackdropNormal,
-			Appearance: application.DefaultAppearance,
-		},
-	})
-	configureWindowRendering(window)
+	service.newMainWindow()
 	if e := app.Run(); e != nil {
 		logger.Error("application stopped", "error", e)
 		return 1

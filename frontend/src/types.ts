@@ -1,4 +1,7 @@
 export interface Entry {path:string;name:string;dir:boolean;size:number;modified:number;link:boolean}
+export interface SidebarFavorite {path:string;dir:boolean}
+export interface SidebarState {version:number;width:number;hidden:boolean;favorites:SidebarFavorite[]}
+export interface FavoriteEntriesResult {entries:Entry[];issues:{path:string;error:string}[]}
 export interface TextFile {path:string;content:string;version:string}
 export interface SizeTask {path:string;status:'queued'|'running'|'succeeded'|'failed';bytes:number;files:number;folders:number;error:string}
 export interface Source {path:string;depth:number}

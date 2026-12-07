@@ -116,7 +116,7 @@
 .file-table tbody tr.drop-folder>td,.file-table tbody tr.drop-group>td{background:var(--accent-soft)}
 .file-table tr.drop-folder>td:first-child,.file-table tr.drop-group>td:first-child{box-shadow:inset 3px 0 var(--accent-text)}
 .file-list-area{position:relative;display:flex;flex:1;min-width:0;min-height:0}.directory-drop-outline{position:absolute;inset:0;z-index:3;border:2px solid var(--accent-border);pointer-events:none}.table-scroll.drop-current-directory{background:var(--accent-subtle)}.table-scroll.drop-current-directory .file-table tbody tr>td{background:var(--accent-subtle)}
-.sidebar .nav-item.drop-favorite{background:var(--accent-soft);box-shadow:inset 3px 0 var(--accent-text);color:var(--accent-text)}
+.sidebar-favorites{display:flex;flex-direction:column;flex:1;min-height:0;margin-top:22px;border-radius:6px}.sidebar-favorites.collecting,.sidebar-favorites.file-drop-target-active{background:var(--accent-subtle);outline:1px dashed var(--accent-border);outline-offset:-1px}.favorite-drop-hint{margin:auto 10px 0;padding-top:10px;font-size:11px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere;flex-shrink:0}.sidebar-favorites.collecting .favorite-drop-hint,.sidebar-favorites.file-drop-target-active .favorite-drop-hint{color:var(--accent-text)}
 .drop-group .file-drag-icon:before,.drop-group .file-drag-icon:after{content:'';position:absolute;inset:1px 3px;background:var(--accent-soft);border:1px solid var(--accent-border);border-radius:3px;transform:translate(-3px,1px) rotate(-13deg);z-index:-1}
 .drop-group .file-drag-icon:after{transform:translate(4px,-1px) rotate(13deg);background:var(--accent-subtle)}
 .drop-group .file-drag-icon>.file-icon{opacity:.6;transform:rotate(-7deg);transition:transform .14s,opacity .14s}

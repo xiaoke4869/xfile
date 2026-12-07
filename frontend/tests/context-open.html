@@ -5,6 +5,7 @@
 <!-- Run npm run dev, then open /tests/context-open.html. Uses a mock Wails transport. -->
 <script type="module">
 import { setTransport } from '@wailsio/runtime'
+import { mockSidebar } from './sidebar-fixture.mjs'
 import { nextTick } from 'vue'
 window.webkit={messageHandlers:{external:{postMessage(){}}}}
 const entry=(path,dir=false,link=false)=>({path,name:path.split('/').pop(),dir,link,size:10,modified:0})
@@ -15,6 +16,7 @@ const calls=[],opened=[]
 let failOpen=false
 setTransport({async call(object,method,windowName,request){
  if(object!==0)return
+ const sidebar=mockSidebar(request);if(sidebar)return sidebar.value
  if(request.methodName?.endsWith('.RecordSystemLog'))return
  const name=request.methodName.split('.').pop(),path=request.args[0];calls.push({name,path})
  if(name==='Home')return {home:'/context',locations:[]}
@@ -24,7 +26,7 @@ setTransport({async call(object,method,windowName,request){
  if(name==='OpenFile'){if(failOpen)throw new Error('默认应用无法打开');opened.push(path);return}
  throw new Error('不应调用：'+name)
 }})
-await import('../src/main.ts')
+await (await import('../src/main.ts')).ready
 const state=document.querySelector('#app').__vue_app__._instance.setupState
 const assert=(condition,message)=>{if(!condition)throw new Error(message)}
 const flush=async()=>{for(let i=0;i<16;i++)await nextTick()}
@@ -77,9 +79,9 @@ try{
  assert(!menu()&&state.path==='/context'&&document.querySelector('.toast-container').textContent.includes('默认应用无法打开'),'打开失败未提示或改变目录')
  await context(denied.path);action('进入').click();await flush()
  assert(!menu()&&state.path==='/context'&&document.querySelector('.toast-container').textContent.includes('没有读取权限'),'进入失败未提示或丢失原目录')
- state.busy=true;await flush();await context(file.path)
+ state.fileBusy=true;await flush();await context(file.path)
  assert(!menu(),'运行中仍显示右键菜单')
- state.busy=false;failOpen=false;await flush()
+ state.fileBusy=false;failOpen=false;await flush()
  row(file.path).dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));await flush()
  assert(opened.at(-1)===file.path,'双击文件打开回归')
  row(folder.path).dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));await flush()

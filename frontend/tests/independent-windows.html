@@ -1,0 +1,58 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><title>独立功能窗口检查</title></head><body><div id="app"></div>
+<script type="module">
+import {setTransport} from '@wailsio/runtime'
+import {mockSidebar} from './sidebar-fixture.mjs'
+window.webkit={messageHandlers:{external:{postMessage(){}}}}
+const kind=new URLSearchParams(location.search).get('feature')
+const calls=[],unhandled=[],entry=path=>({path,name:path.split('/').pop(),dir:true,link:false,size:0,modified:0})
+const fixture=window.windowFixture={calls,unhandled,kind,task:{},running:false,filesVersion:0,logsVersion:0,plans:[],opened:[],contexts:{},delay:false,pending:[],nextID:0}
+fixture.finish=(status='succeeded')=>{fixture.running=false;fixture.task={...fixture.task,status,moved:1,phase:'已结束'};fixture.filesVersion++}
+const directories=['/','/feature','/feature/a','/feature/b','/feature/target']
+const initial={kind,name:'feature-'+kind,directory:'/feature/a',otherDirectory:'/feature/b',sources:[{path:'/feature/a',depth:0}],recoveryId:''}
+addEventListener('unhandledrejection',e=>unhandled.push(String(e.reason)))
+setTransport({async call(object,method,windowName,request){
+ if(object!==0)return
+ const name=request.methodName.split('.').pop(),args=request.args;calls.push({name,args})
+ if(name==='WindowState')return {running:fixture.running,task:fixture.task,filesVersion:fixture.filesVersion,logsVersion:fixture.logsVersion}
+ if(name==='FeatureWindowContext')return initial
+ if(name==='OpenFeature'){
+  fixture.opened.push(args[0]);fixture.contexts[args[0]]??=structuredClone(args[1]);return
+ }
+ const sidebar=mockSidebar(request);if(sidebar)return sidebar.value
+ if(name==='RecordSystemLog')return
+ if(name==='Home')return {home:'/feature/a',locations:[{name:'测试目录',path:'/feature/a'}]}
+ if(name==='Tasks')return fixture.task.id?[fixture.task]:[]
+ if(name==='EntryInfo')return entry(args[0])
+ if(name==='List')return directories.filter(path=>path!==args[0]&&path.slice(0,path.lastIndexOf('/'))===args[0]).map(entry)
+ if(name==='ShowMainWindow')return
+ if(name==='ArchiveTypeRules')return {categories:[{name:'文档',extensions:'.txt'}],other:'其他',noExtension:'无扩展名'}
+ if(name==='CancelArchivePreview'||name==='CancelComparePreview')return
+ if(name==='PreviewArchiveWithRevision'){
+  const plan={id:'archive-'+(++fixture.nextID),config:args[0],files:[{source:args[0].source+'/a.txt',target:args[0].target+'/文档/a.txt',relative:'文档/a.txt',size:4}],existing:[],excluded:[],issues:[],bytes:4,renamed:0};fixture.plans.push(plan);return plan
+ }
+ if(name==='WindowPreview'){
+  const config=args[0],revision=args[1],plan={id:kind+'-'+(++fixture.nextID),revision,config,files:[{source:config.sources[0].path+'/a.txt',target:config.target+'/a.txt',relative:'a.txt',size:4}],groups:[],existing:[],issues:[],excluded:[],bytes:4,groupCount:1,fileCount:1,existingCount:0,renamedCount:0};fixture.plans.push(plan)
+  if(fixture.delay)return new Promise(resolve=>fixture.pending.push(()=>resolve(plan)))
+  return plan
+ }
+ if(name==='PreviewCompare'){
+  const plan={id:'compare-'+(++fixture.nextID),revision:args[1],config:args[0],rows:[],issues:[],summary:{leftFiles:1,rightFiles:0,leftDirectories:0,rightDirectories:0,leftOnly:1,rightOnly:0,same:0,different:0,excluded:0,copyFiles:1,createDirectories:0,skipped:0,copyBytes:4}};fixture.plans.push(plan);return plan
+ }
+ if(name==='PreviewTextDirectories')return {id:'text-preview',directory:args[0],items:[{path:args[0]+'/new',relative:'new',line:1,depth:0,existing:false,error:''}],issues:[],create:1,existing:0}
+ if(name==='WindowCreateTextDirectories'){fixture.filesVersion++;return {items:[{source:'',target:args[0]+'/new',error:''}]}}
+ if(name==='DirectoryText')return args[0]+'\n'+(args[1]?'├── .secret\n':'')+'└── example.txt\n'
+ if(name==='WindowExportDirectoryText')return '/feature/目录结构.txt'
+ if(name==='WindowStart'||name==='WindowStartArchive'||name==='WindowStartCompare'){
+  if(fixture.running)throw new Error('请等待当前文件操作结束')
+  fixture.task={id:'task-'+(++fixture.nextID),operation:name==='WindowStart'?'':name==='WindowStartArchive'?'archive':'compare_merge',status:'running',phase:'执行前重新核对',total:1,moved:0,bytes:4,doneBytes:0,started:new Date().toISOString(),states:[],items:[],directory:'/logs/task'};fixture.running=true
+  return name==='WindowStart'?fixture.task.id:structuredClone(fixture.task)
+ }
+ if(name==='WindowMergeTask'||name==='Task'||name==='ArchiveTask'||name==='CompareTask'||name==='InspectTask')return structuredClone(fixture.task)
+ if(name==='WindowCancel'){if(args[0]!==fixture.task.id)throw new Error('过期任务');fixture.finish('cancelled');return}
+ if(name==='WindowExportReports'||name==='OpenReports')return '/reports'
+ throw new Error('unexpected method '+name)
+}})
+await (await import('../src/main.ts')).ready
+fixture.state=document.querySelector('#app').__vue_app__._instance.setupState
+fixture.setTheme=(await import('../src/theme.ts')).setThemePreference
+</script></body></html>

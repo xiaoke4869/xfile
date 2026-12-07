@@ -1,6 +1,7 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><title>双目录对比与合并回归</title></head><body><div id="app"></div>
 <script type="module">
 import {setTransport} from '@wailsio/runtime'
+import { mockSidebar } from './sidebar-fixture.mjs'
 window.webkit={messageHandlers:{external:{postMessage(){}}}}
 const calls=[],unhandled=[],pending=[]
 const entry=path=>({path,name:path.split('/').pop(),dir:true,link:false,size:0,modified:0})
@@ -23,6 +24,7 @@ fixture.finish=(status='succeeded')=>{const t=fixture.task;if(!t)throw new Error
 addEventListener('unhandledrejection',e=>unhandled.push(String(e.reason)))
 setTransport({async call(object,method,windowName,request){
  if(object!==0)return
+ const sidebar=mockSidebar(request);if(sidebar)return sidebar.value
  const name=request.methodName.split('.').pop(),args=request.args;calls.push({name,args})
  if(name==='RecordSystemLog')return
  if(name==='Home')return {home:'/compare/left',locations:[{name:'测试目录',path:'/compare/left'}]}
@@ -47,6 +49,6 @@ setTransport({async call(object,method,windowName,request){
  if(name==='OpenReports'||name==='ExportReports')return '/reports'
  throw new Error('unexpected API: '+name)
 }})
-await import('../src/main.ts')
+await (await import('../src/main.ts')).ready
 fixture.state=document.querySelector('#app').__vue_app__._instance.setupState
 </script></body></html>

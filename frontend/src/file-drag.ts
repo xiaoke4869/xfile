@@ -10,7 +10,7 @@ export function dropSources(sources:Entry[],target:Entry){
  return sources.filter(source=>pathKey(parent(source.path))!==pathKey(target.path)&&!directories.some(directory=>pathKey(source.path).startsWith(directory)))
 }
 
-export function useFileDrag(selected:Ref<Entry[]>,disabled:Ref<boolean>,scroll:Ref<HTMLElement|undefined>,drop:(sources:Entry[],target:Entry,fromStation:boolean)=>void,extraTarget:(element:Element,insideList:boolean)=>{entry:Entry;area:'blank'|'favorite'}|undefined,getScrolls:()=>HTMLElement[]=()=>scroll.value?[scroll.value]:[],station?:{hit:(x:number,y:number)=>boolean;collect:(sources:Entry[])=>void}){
+export function useFileDrag(selected:Ref<Entry[]>,disabled:Ref<boolean>,scroll:Ref<HTMLElement|undefined>,drop:(sources:Entry[],target:Entry,fromStation:boolean)=>void,extraTarget:(element:Element,insideList:boolean)=>{entry:Entry;area:'blank'}|undefined,getScrolls:()=>HTMLElement[]=()=>scroll.value?[scroll.value]:[],station?:{hit:(x:number,y:number)=>boolean;collect:(sources:Entry[])=>void},favorite?:{hit:(element:Element)=>boolean;collect:(sources:Entry[])=>void}){
  const rows=new Map<HTMLElement,Entry>()
  const elements=new Map<string,HTMLElement>()
  const preview=ref<DragPreview>()
@@ -37,6 +37,7 @@ export function useFileDrag(selected:Ref<Entry[]>,disabled:Ref<boolean>,scroll:R
   const insideList=!!el&&!!rect&&!!header&&drag.x>=rect.left&&drag.x<rect.left+el.clientWidth&&drag.y>=header.bottom&&drag.y<rect.top+el.clientHeight
   let target:Entry|undefined,area:DragPreview['area']
   if(!drag.fromStation&&station?.hit(drag.x,drag.y))area='station'
+  if(!area&&element&&favorite?.hit(element))area='favorite'
   if(!area&&insideList&&el&&element?.closest('.file-entry-target')){
    const row=element?.closest('tr') as HTMLElement|undefined
    const entry=row&&el.contains(row)?rows.get(row):undefined
@@ -94,9 +95,10 @@ export function useFileDrag(selected:Ref<Entry[]>,disabled:Ref<boolean>,scroll:R
  function up(event:PointerEvent){
   if(!drag||event.pointerId!==drag.id)return
   if(drag.active)move(event)
-  const sources=drag.sources,target=preview.value?.target,collect=preview.value?.area==='station',fromStation=drag.fromStation
+  const sources=drag.sources,target=preview.value?.target,area=preview.value?.area,fromStation=drag.fromStation
   finish()
-  if(collect)station?.collect(sources)
+  if(area==='station')station?.collect(sources)
+  else if(area==='favorite')favorite?.collect(sources)
   else if(target)drop(sources,target,fromStation)
  }
  function start(event:PointerEvent){

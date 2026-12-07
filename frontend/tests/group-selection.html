@@ -5,6 +5,7 @@
 <!-- Run npm run dev, then open /tests/group-selection.html. No real filesystem writes. -->
 <script type="module">
 import { setTransport } from '@wailsio/runtime'
+import { mockSidebar } from './sidebar-fixture.mjs'
 import { nextTick } from 'vue'
 window.webkit={messageHandlers:{external:{postMessage(){}}}}
 const entry=(name,dir=false)=>({path:'/group/'+name,name:name.split('/').pop(),dir,link:false,size:10,modified:0})
@@ -16,6 +17,7 @@ addEventListener('unhandledrejection',e=>unhandled.push(String(e.reason)))
 const publish=task=>window._wails.dispatchWailsEvent({name:'xfile:operation',data:task})
 setTransport({async call(object,method,windowName,data){
  if(object!==0)return
+ const sidebar=mockSidebar(data);if(sidebar)return sidebar.value
  if(data.methodName?.endsWith('.RecordSystemLog'))return
  const name=data.methodName.split('.').pop(),args=data.args;calls.push({name,args})
  if(name==='Home')return {home:'/group',locations:[]}
@@ -35,7 +37,7 @@ setTransport({async call(object,method,windowName,data){
  if(name==='OpenFile')return
  throw new Error('意外接口：'+name)
 }})
-await import('../src/main.ts')
+await (await import('../src/main.ts')).ready
 const state=document.querySelector('#app').__vue_app__._instance.setupState
 const assert=(condition,message)=>{if(!condition)throw new Error(message)}
 const flush=async()=>{for(let i=0;i<30;i++)await nextTick()}

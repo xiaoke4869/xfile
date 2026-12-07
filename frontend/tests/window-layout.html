@@ -5,7 +5,8 @@
 <div id="app"></div>
 <!-- Run npm run dev, then open /tests/window-layout.html. -->
 <script type="module">
-import '../src/main.ts'
+import {ready} from '../src/main.ts'
+await ready
 import { nextTick } from 'vue'
 import { version } from '../package.json'
 
@@ -13,10 +14,10 @@ const assert=(condition,message)=>{if(!condition)throw new Error(message)}
 const state=document.querySelector('#app').__vue_app__._instance.setupState
 const saved=localStorage.getItem('xfile.sidebarWidth'),savedHidden=localStorage.getItem('xfile.sidebarHidden'),originalWidth=state.sidebarWidth,originalHidden=state.sidebarHidden
 const separator=document.querySelector('.sidebar-resizer')
-const key=async value=>{separator.dispatchEvent(new KeyboardEvent('keydown',{key:value,bubbles:true}));await nextTick()}
+const key=async value=>{separator.dispatchEvent(new KeyboardEvent('keydown',{key:value,bubbles:true}));await nextTick();await state.sidebarWrites}
 try{
  state.sidebarHidden=false
- state.locations=[{name:'测试目录',path:'/window-check'}];state.favorites=['/window-check/favorite']
+ state.locations=[{name:'测试目录',path:'/window-check'}];state.favorites=[{path:'/window-check/favorite',dir:true}]
  await nextTick()
  assert(!document.querySelector('.brand'),'左上角仍显示 Logo')
  await key('Home')
@@ -33,13 +34,13 @@ try{
  assert(widest===Number(separator.getAttribute('aria-valuemax')),'侧栏超出最大宽度')
  await key('ArrowLeft')
  assert(document.querySelector('.sidebar').getBoundingClientRect().width<widest,'键盘无法调整宽度')
- assert(Number(localStorage.getItem('xfile.sidebarWidth'))===document.querySelector('.sidebar').getBoundingClientRect().width,'侧栏宽度未保存')
+ assert(state.savedSidebar.width===document.querySelector('.sidebar').getBoundingClientRect().width,'侧栏宽度未保存')
  const toggle=document.querySelector('.sidebar-toggle'),expandedWidth=state.sidebarWidth,toggleLeft=toggle.getBoundingClientRect().left
- toggle.click();await nextTick()
+ toggle.click();await nextTick();await state.sidebarWrites
  assert(state.sidebarHidden&&getComputedStyle(document.querySelector('.sidebar')).display==='none','侧栏未隐藏')
  assert(document.querySelector('main').getBoundingClientRect().left===0,'隐藏后主内容未铺满')
  assert(toggle.getAttribute('aria-expanded')==='false'&&toggle.getAttribute('aria-label')==='显示侧边栏'&&toggle.getBoundingClientRect().left===toggleLeft,'隐藏后按钮状态或位置错误')
- assert(localStorage.getItem('xfile.sidebarHidden')==='true'&&document.activeElement===toggle,'隐藏状态未保存或按钮丢失焦点')
+ assert(state.savedSidebar.hidden&&document.activeElement===toggle,'隐藏状态未保存或按钮丢失焦点')
  toggle.click();await nextTick()
  assert(!state.sidebarHidden&&state.sidebarWidth===expandedWidth&&toggle.getAttribute('aria-expanded')==='true','侧栏恢复宽度或状态错误')
  const trigger=document.querySelector('.settings-trigger')

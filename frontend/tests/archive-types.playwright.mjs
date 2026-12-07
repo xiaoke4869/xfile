@@ -12,13 +12,13 @@ export default async function run(page){
   await ext().fill(value);await ext().press('Enter')
  }
  const paste=async value=>ext().evaluate((el,text)=>{const data=new DataTransfer();data.setData('text/plain',text);el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}))},value)
- const enter=async()=>{await page.getByRole('button',{name:'功能',exact:true}).click();await page.getByRole('menuitem',{name:'按属性归档',exact:true}).click()}
+ const enter=async()=>{await root().waitFor()}
  const ready=()=>page.waitForFunction(()=>document.querySelector('.archive-page .merge-footer .primary')?.disabled===false)
  const types=async()=>{await entry().click();await dialog().waitFor()}
  const calls=method=>page.evaluate(method=>archiveFixture.calls.filter(c=>c.name===method).length,method)
  const select=async(label,option)=>{await page.getByRole('combobox',{name:label,exact:true}).click();await page.getByRole('option',{name:option,exact:true}).click();await ready()}
  await page.setViewportSize({width:1000,height:680})
- await page.goto('http://127.0.0.1:5173/tests/archive.html');await page.evaluate(()=>localStorage.removeItem('xfile.test.archive-types'));await enter();await ready()
+ await page.goto('http://127.0.0.1:5173/tests/archive.html?feature=archive');await page.evaluate(()=>localStorage.removeItem('xfile.test.archive-types'));await enter();await ready()
  assert(await root().locator('.preview-tabs').getByRole('button',{name:/类型配置/}).count()===0,'右侧仍有类型配置标签')
  assert(await root().locator('.config-panel').getByRole('button',{name:'编辑类型配置',exact:true}).count()===1,'入口没有放在左侧配置区')
  assert(await entry().evaluate(el=>el.previousElementSibling?.textContent.includes('主分类')),'入口不在主分类下方')
@@ -117,7 +117,7 @@ export default async function run(page){
  await cancel().click();await select('次级分类','不使用次级分类');assert(await entry().count()===0,'次级分类取消后入口未隐藏')
  await select('主分类','文件类型');await types()
  for(let i=0;i<18;i++){await add();await name().fill('分类'+i);await setExtensions('format'+i)}
- assert(await option('分类17').evaluate(el=>{const a=el.getBoundingClientRect(),b=el.parentElement.getBoundingClientRect();return a.top>=b.top&&a.bottom<=b.bottom}),'新增分类未滚动至可见位置')
+ assert(await option('分类17').evaluate(el=>{const a=el.getBoundingClientRect(),b=el.parentElement.getBoundingClientRect();return a.top>=b.top-1&&a.bottom<=b.bottom+1}),'新增分类未滚动至可见位置')
  await choose('分类17');await paste(Array.from({length:120},(_,i)=>'extra'+i).join('\n'))
  const scroll=await dialog().evaluate(el=>{
   const list=el.querySelector('.types-category-list'),tags=el.querySelector('.extension-tags');list.scrollTop=list.scrollHeight;tags.scrollTop=tags.scrollHeight

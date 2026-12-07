@@ -1,9 +1,7 @@
 export default async function run(page){
  const assert=(value,message)=>{if(!value)throw new Error(message)},checks=[]
  await page.setViewportSize({width:1000,height:680})
- await page.goto('http://127.0.0.1:5173/tests/archive.html')
- await page.getByRole('button',{name:'功能',exact:true}).click()
- await page.getByRole('menuitem',{name:'按属性归档',exact:true}).click()
+ await page.goto('http://127.0.0.1:5173/tests/archive.html?feature=archive')
  const target=page.getByRole('textbox',{name:'归档目标目录',exact:true}),execute=page.getByRole('button',{name:'执行归档',exact:true})
  const ready=()=>page.waitForFunction(()=>document.querySelector('.archive-page .merge-footer .primary')?.disabled===false)
  await ready()
@@ -105,7 +103,7 @@ export default async function run(page){
   await target.fill('/archive/slow')
   await page.waitForFunction(n=>archiveFixture.calls.filter(c=>c.name==='PreviewArchiveWithRevision').length>n,before)
   const active=await page.evaluate(()=>archiveFixture.calls.filter(c=>c.name==='PreviewArchiveWithRevision').at(-1).args[1])
-  if(leave)await page.getByRole('button',{name:'返回文件浏览',exact:true}).click()
+  if(leave)await page.evaluate(()=>document.querySelector('#app').__vue_app__.unmount())
   else{await page.getByLabel('包含隐藏文件和目录').check();await page.waitForFunction(rev=>archiveFixture.cancelled.includes(rev),active);await target.fill('/archive/归档结果');await ready()}
   await page.waitForFunction(rev=>archiveFixture.cancelled.includes(rev),active)
  }

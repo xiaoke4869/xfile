@@ -23,7 +23,7 @@ const placeholder=computed(()=>format.value==='paths'?'项目甲/01_需求资料
 function invalidate(){clearTimeout(timer);revision++;loading.value=false;preview.value=undefined}
 function schedule(){
  invalidate();error.value='';result.value=undefined
- if(!props.active||working.value||!text.value.trim())return
+ if(!props.active||props.running||working.value||!text.value.trim())return
  loading.value=true
  const id=revision,args=[directory.value,text.value,format.value]
  timer=setTimeout(async()=>{
@@ -69,7 +69,9 @@ async function create(){
  }catch(e){error.value=friendlyError(e);preview.value=undefined;emit('changed')}
  finally{working.value=false;emit('busy',false)}
 }
-defineExpose({open})
+function refresh(){if(!working.value&&!result.value)schedule()}
+watch(()=>props.running,value=>{if(!working.value){if(value)invalidate();else refresh()}})
+defineExpose({open,refresh})
 onUnmounted(invalidate)
 </script>
 
@@ -79,13 +81,13 @@ onUnmounted(invalidate)
   <div class="merge-workspace">
    <section v-scrollbars class="config-panel directory-input" aria-label="目录创建配置">
     <fieldset :disabled="working">
-     <div class="form-section"><h2>创建位置</h2><DirectoryCard :path="directory" label="选择目录" :disabled="working||running" @choose="picker?.open(directory)"/></div>
+     <div class="form-section"><h2>创建位置</h2><DirectoryCard :path="directory" label="选择目录" :disabled="working" @choose="picker?.open(directory)"/></div>
      <div class="form-section"><h2>输入格式</h2><label class="form-label">目录文本格式<AppSelect v-model="format" :options="options" :disabled="working" aria-label="目录文本格式"/></label></div>
      <div class="form-section directory-text-section"><label for="directory-text-input">目录文本</label><textarea id="directory-text-input" ref="input" v-model="text" :disabled="working" :placeholder="placeholder" spellcheck="false" @keydown="tabKey"></textarea><p>{{format==='paths'?'每行一个相对路径，用 / 分隔层级。':'行首每个 Tab 表示一层，Shift+Tab 取消缩进；使用鼠标离开输入区。'}}所有名称均创建为目录；已有目录保留。</p></div>
     </fieldset>
    </section>
    <section class="preview-panel directory-preview" aria-label="目录创建预览" :aria-busy="loading">
-    <div class="preview-heading"><div><h2>结果预览</h2><p :title="directory">{{directory||'请选择创建位置'}}</p></div><button type="button" class="button small" :disabled="working||running||!text.trim()" @click="schedule"><Refresh :class="{spin:loading}"/>刷新预览</button></div>
+    <div class="preview-heading"><div><h2>结果预览</h2><p :title="directory">{{directory||'请选择创建位置'}}</p></div><button type="button" class="button small" :disabled="working||!text.trim()" @click="schedule"><Refresh :class="{spin:loading}"/>刷新预览</button></div>
     <div class="preview-tabs"><span>目录结构</span><span v-if="loading" class="updating"><Loading class="spin"/>正在更新…</span><span v-else-if="preview&&!error&&!preview.issues.length" class="ready">预览已就绪</span></div>
     <div v-scrollbars v-if="error||preview?.issues.length" class="directory-errors inline-error" role="alert"><p v-if="error">{{error}}</p><p v-for="(issue,index) in preview?.issues||[]" :key="index">{{issue}}</p></div>
     <div v-scrollbars v-if="result" class="directory-results" role="status"><strong>已创建 {{result.items.filter(item=>!item.error).length}} 个目录<span v-if="result.items.some(item=>item.error)">，失败 {{result.items.filter(item=>item.error).length}} 个</span></strong><p v-for="item in result.items.filter(item=>item.error)" :key="item.target">{{item.target}}：{{friendlyError(item.error)}}</p></div>

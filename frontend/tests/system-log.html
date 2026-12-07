@@ -2,12 +2,14 @@
 <html lang="zh-CN"><head><meta charset="UTF-8"><title>友好错误与系统日志检查</title></head>
 <body><div id="app"></div><script type="module">
 import {setTransport} from '@wailsio/runtime'
+import { mockSidebar } from './sidebar-fixture.mjs'
 window.webkit={messageHandlers:{external:{postMessage(){}}}}
 const logs=[],calls=[]
 let mode='success',held,release
 const raw='RuntimeError: open /Users/mico/Downloads/temp/result-20261104/合成的文件夹: no such file or directory'
 setTransport({async call(object,method,windowName,request){
  if(object!==0)return
+ const sidebar=mockSidebar(request);if(sidebar)return sidebar.value
  const name=request.methodName.split('.').pop(),args=request.args
  if(name==='RecordSystemLog'){logs.push(args);return}
  calls.push(name)
@@ -21,7 +23,7 @@ setTransport({async call(object,method,windowName,request){
  }
  throw new Error('unexpected '+name)
 }})
-await import('../src/main.ts')
+await (await import('../src/main.ts')).ready
 const app=document.querySelector('#app').__vue_app__,state=app._instance.setupState
 window.logFixture={app,state,logs,calls,raw,setMode(value){mode=value},release(){release?.()},get held(){return held}}
 </script></body></html>

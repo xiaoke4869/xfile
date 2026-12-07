@@ -5,6 +5,7 @@
 <!-- Run npm run dev, then open /tests/path-breadcrumbs.html. -->
 <script type="module">
 import { setTransport } from '@wailsio/runtime'
+import { mockSidebar } from './sidebar-fixture.mjs'
 import { nextTick } from 'vue'
 window.webkit={messageHandlers:{external:{postMessage(){}}}}
 const initial='/Users/mico/Library/pnpm/store',calls=[]
@@ -13,6 +14,7 @@ const entries=Array.from({length:122},(_,i)=>({name:'目录'+i,path:initial+'/�
 setTransport({async call(object,method,windowName,request){
  if(object===1){copied=request.text;return}
  if(object!==0)return
+ const sidebar=mockSidebar(request);if(sidebar)return sidebar.value
  if(request.methodName?.endsWith('.RecordSystemLog'))return
  const name=request.methodName.split('.').pop()
  if(name==='Home')return {home:initial,locations:[]}
@@ -20,7 +22,7 @@ setTransport({async call(object,method,windowName,request){
  if(name==='List'){calls.push(request.args[0]);return entries}
  throw new Error('意外接口：'+name)
 }})
-await import('../src/main.ts')
+await (await import('../src/main.ts')).ready
 const state=document.querySelector('#app').__vue_app__._instance.setupState
 const assert=(value,message)=>{if(!value)throw new Error(message)}
 const flush=async()=>{for(let i=0;i<20;i++)await nextTick()}

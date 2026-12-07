@@ -52,8 +52,10 @@ func (s *FileService) beginFileOperation() error {
 	return nil
 }
 func (s *FileService) finishFileOperation() {
+	defer s.stateChanged()
 	s.mu.Lock()
 	s.fileOperationRunning = false
+	s.filesVersion++
 	s.fileOperationID = ""
 	s.mu.Unlock()
 }

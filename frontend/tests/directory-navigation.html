@@ -6,6 +6,7 @@
 <!-- Run npm run dev, then open /tests/directory-navigation.html. Uses an in-memory Wails transport. -->
 <script type="module">
 import { setTransport } from '@wailsio/runtime'
+import { mockSidebar } from './sidebar-fixture.mjs'
 import { nextTick } from 'vue'
 
 window.webkit={messageHandlers:{external:{postMessage(){}}}}
@@ -14,6 +15,7 @@ const directories={'/home':[entry('/home/资料 目录'),entry('/home/file.txt',
 const calls=[]
 setTransport({async call(object,method,windowName,request){
  if(object!==0)return
+ const sidebar=mockSidebar(request);if(sidebar)return sidebar.value
  if(request.methodName?.endsWith('.RecordSystemLog'))return
  const name=request.methodName.split('.').pop(),target=request.args[0];calls.push({name,target})
  if(name==='Home')return {home:'/home',locations:[{name:'主目录',path:'/home'}]}
@@ -31,7 +33,7 @@ setTransport({async call(object,method,windowName,request){
  }
  throw new Error('不应调用 '+name)
 }})
-await import('../src/main.ts')
+await (await import('../src/main.ts')).ready
 const state=document.querySelector('#app').__vue_app__._instance.setupState
 const assert=(condition,message)=>{if(!condition)throw new Error(message)}
 const flush=async()=>{for(let i=0;i<12;i++)await nextTick()}

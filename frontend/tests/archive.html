@@ -1,6 +1,7 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><title>按属性归档交互检查</title></head><body><div id="app"></div>
 <script type="module">
 import {setTransport} from '@wailsio/runtime'
+import { mockSidebar } from './sidebar-fixture.mjs'
 window.webkit={messageHandlers:{external:{postMessage(){}}}}
 const calls=[],unhandled=[],logs=[]
 const entry=(path,dir=true)=>({path,name:path.split('/').pop(),dir,link:false,size:8,modified:0})
@@ -19,6 +20,7 @@ fixture.rules=rules
 addEventListener('unhandledrejection',event=>unhandled.push(String(event.reason)))
 setTransport({async call(object,method,windowName,request){
  if(object!==0)return
+ const sidebar=mockSidebar(request);if(sidebar)return sidebar.value
  const name=request.methodName.split('.').pop(),args=request.args;calls.push({name,args})
  if(name==='RecordSystemLog')return
  if(name==='ArchiveTypeRules'){
@@ -88,5 +90,5 @@ setTransport({async call(object,method,windowName,request){
  if(name==='InspectTask'){logs.splice(0,logs.length,fixture.task);return fixture.task}
  throw new Error('意外接口：'+name)
 }})
-await import('../src/main.ts')
+await (await import('../src/main.ts')).ready
 </script></body></html>

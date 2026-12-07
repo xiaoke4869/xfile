@@ -5,7 +5,8 @@
 <div id="app"></div>
 <!-- Run npm run dev, then open /tests/context-history.html. -->
 <script type="module">
-import '../src/main.ts'
+import {ready} from '../src/main.ts'
+await ready
 import { nextTick } from 'vue'
 
 const state=document.querySelector('#app').__vue_app__._instance.setupState
@@ -44,9 +45,9 @@ try{
  document.querySelector('.delete-log').click();await flush()
  assert(state.pendingLogDelete==='one'&&document.querySelector('#log-delete-title').textContent==='删除这条记录？','单条删除目标不正确')
  await cancel()
- state.busy=true;await flush()
+ state.fileBusy=true;await flush()
  assert(clear().disabled&&[...document.querySelectorAll('.delete-log')].every(button=>button.disabled),'运行期间仍允许删除记录')
- state.busy=false;state.tasks=[];await flush()
+ state.fileBusy=false;state.tasks=[];await flush()
  assert(clear().disabled,'空历史仍可清空')
  window.contextHistoryResult={passed:true}
  document.title='PASS · 右键菜单与日志删除检查'

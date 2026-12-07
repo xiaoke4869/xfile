@@ -131,6 +131,7 @@ func (s *FileService) readTask(id string) (core.Task, error) {
 }
 
 func (s *FileService) DeleteTask(id string) error {
+	defer s.stateChanged()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.taskRunning || s.fileOperationRunning {
@@ -140,6 +141,7 @@ func (s *FileService) DeleteTask(id string) error {
 }
 
 func (s *FileService) ClearTasks() error {
+	defer s.stateChanged()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.taskRunning || s.fileOperationRunning {
@@ -195,6 +197,15 @@ func (s *FileService) deleteTask(id string) error {
 	}
 	if err := os.RemoveAll(dir); err != nil {
 		return err
+	}
+	s.logsVersion++
+	for _, state := range s.mergePreviews {
+		if state.plan != nil && state.plan.RecoveryFrom == id {
+			state.invalidate()
+		}
+	}
+	if s.fileTask.ID == id {
+		s.fileTask = core.Task{}
 	}
 	if s.task.ID == id {
 		s.task = core.Task{}

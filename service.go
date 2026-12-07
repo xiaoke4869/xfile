@@ -19,21 +19,34 @@ import (
 	"xfile/internal/core"
 )
 
+type mergePreviewState struct {
+	plan           *core.Plan
+	scan           *core.Snapshot
+	scanKey        string
+	targetKey      string
+	targetEntries  []core.Entry
+	previewCancel  context.CancelFunc
+	latestRevision int
+}
+
 type FileService struct {
+	mergePreviewState
+	mergePreviews          map[string]*mergePreviewState
+	windowMu               sync.Mutex
+	featureContexts        map[string]FeatureContext
+	windowJobs             map[string]int
+	windowIDs              map[string]uint
+	windowTasks            map[string]string
+	filesVersion           uint64
+	logsVersion            uint64
+	theme                  string
 	comparePreviewCancel   context.CancelFunc
 	compareRevision        int64
 	comparePlan            *core.ComparePlan
 	app                    *application.App
 	mu                     sync.Mutex
-	plan                   *core.Plan
-	scan                   *core.Snapshot
-	scanKey                string
-	targetKey              string
-	targetEntries          []core.Entry
-	previewCancel          context.CancelFunc
 	archivePreviewCancel   context.CancelFunc
 	archivePreviewRevision int64
-	latestRevision         int
 	task                   core.Task
 	taskCancel             context.CancelFunc
 	taskRunning            bool
@@ -41,16 +54,21 @@ type FileService struct {
 	fileOperationID        string
 	fileTask               core.Task
 	tasksPath              string
+	sidebarPath            string
 	systemLog              *systemLog
 	logger                 *slog.Logger
 }
 
 func newFileService() *FileService {
 	base, e := os.UserConfigDir()
+	var sidebarPath string
+	if e == nil {
+		sidebarPath = filepath.Join(base, "xfile", "sidebar.json")
+	}
 	if e != nil {
 		base = os.TempDir()
 	}
-	return &FileService{tasksPath: filepath.Join(base, "xfile", "tasks")}
+	return &FileService{tasksPath: filepath.Join(base, "xfile", "tasks"), sidebarPath: sidebarPath}
 }
 
 type Location struct {
@@ -103,7 +121,7 @@ func (s *FileService) List(path string) ([]core.Entry, error) {
 	return out, nil
 }
 func (s *FileService) ChooseDirectory() (string, error) {
-	return s.app.Dialog.OpenFile().SetTitle("选择目录").CanChooseDirectories(true).CanChooseFiles(false).CanCreateDirectories(false).PromptForSingleSelection()
+	return s.chooseDirectory(nil)
 }
 
 type PreviewResult struct {
@@ -155,35 +173,39 @@ func (s *FileService) validatePaths(c core.Config) (core.Config, error) {
 	return c, nil
 }
 func (s *FileService) Preview(config core.Config, revision int, refresh bool) (PreviewResult, error) {
+	return s.preview("", config, revision, refresh)
+}
+func (s *FileService) preview(session string, config core.Config, revision int, refresh bool) (PreviewResult, error) {
 	s.mu.Lock()
+	state := s.mergePreviewLocked(session)
 	if s.taskRunning || s.fileOperationRunning {
 		s.mu.Unlock()
 		return PreviewResult{}, errors.New("移动任务运行中，请等待任务结束后调整计划")
 	}
-	if revision < s.latestRevision {
+	if revision < state.latestRevision {
 		s.mu.Unlock()
 		return PreviewResult{}, context.Canceled
 	}
-	s.latestRevision = revision
-	if s.previewCancel != nil {
-		s.previewCancel()
+	state.latestRevision = revision
+	if state.previewCancel != nil {
+		state.previewCancel()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s.previewCancel = cancel
+	state.previewCancel = cancel
 	b, _ := json.Marshal(struct {
 		Sources []core.Source
 		Target  string
 	}{config.Sources, config.Target})
 	key := string(b)
-	snap := s.scan
-	entries := s.targetEntries
-	if refresh || key != s.scanKey {
+	snap := state.scan
+	entries := state.targetEntries
+	if refresh || key != state.scanKey {
 		snap = nil
 	}
-	if refresh || config.Target != s.targetKey {
+	if refresh || config.Target != state.targetKey {
 		entries = nil
 	}
-	s.plan = nil
+	state.plan = nil
 	s.mu.Unlock()
 	rawTarget := config.Target
 	config, e := s.validatePaths(config)
@@ -213,46 +235,54 @@ func (s *FileService) Preview(config core.Config, revision int, refresh bool) (P
 	plan.Revision = revision
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if revision != s.latestRevision || s.taskRunning || s.fileOperationRunning || ctx.Err() != nil {
+	if revision != state.latestRevision || s.taskRunning || s.fileOperationRunning || ctx.Err() != nil {
 		return PreviewResult{}, context.Canceled
 	}
-	s.scan = snap
-	s.scanKey = key
-	s.targetKey = rawTarget
-	s.targetEntries = entries
-	s.plan = plan
+	state.scan = snap
+	state.scanKey = key
+	state.targetKey = rawTarget
+	state.targetEntries = entries
+	state.plan = plan
 	return result(plan), nil
 }
 func (s *FileService) PlanPage(id string, offset int, existing bool) (any, error) {
+	return s.planPage("", id, offset, existing)
+}
+func (s *FileService) planPage(session, id string, offset int, existing bool) (any, error) {
 	s.mu.Lock()
+	state := s.mergePreviewLocked(session)
 	defer s.mu.Unlock()
-	if s.plan == nil || s.plan.ID != id {
+	if state.plan == nil || state.plan.ID != id {
 		return nil, errors.New("预览已失效")
 	}
 	if offset < 0 {
 		return nil, errors.New("无效页码")
 	}
 	if existing {
-		if offset > len(s.plan.Existing) {
-			offset = len(s.plan.Existing)
+		if offset > len(state.plan.Existing) {
+			offset = len(state.plan.Existing)
 		}
-		end := min(offset+500, len(s.plan.Existing))
-		return s.plan.Existing[offset:end], nil
+		end := min(offset+500, len(state.plan.Existing))
+		return state.plan.Existing[offset:end], nil
 	}
-	if offset > len(s.plan.Files) {
-		offset = len(s.plan.Files)
+	if offset > len(state.plan.Files) {
+		offset = len(state.plan.Files)
 	}
-	end := min(offset+500, len(s.plan.Files))
-	return s.plan.Files[offset:end], nil
+	end := min(offset+500, len(state.plan.Files))
+	return state.plan.Files[offset:end], nil
 }
 func (s *FileService) Start(id string, revision int) (string, error) {
+	return s.start("", id, revision)
+}
+func (s *FileService) start(session, id string, revision int) (string, error) {
 	s.mu.Lock()
+	state := s.mergePreviewLocked(session)
 	if s.taskRunning || s.fileOperationRunning {
 		s.mu.Unlock()
 		return "", errors.New("已有任务运行中")
 	}
-	p := s.plan
-	if p == nil || p.ID != id || p.Revision != revision || revision != s.latestRevision {
+	p := state.plan
+	if p == nil || p.ID != id || p.Revision != revision || revision != state.latestRevision {
 		s.mu.Unlock()
 		return "", errors.New("预览已失效，请重新预览")
 	}
@@ -265,9 +295,12 @@ func (s *FileService) Start(id string, revision int) (string, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.taskCancel = cancel
 	taskID := time.Now().Format("20060102-150405.000000000")
-	s.task = core.Task{ID: taskID, Status: "running", Phase: "执行前重新核对", Total: len(p.Files), Bytes: p.Bytes}
+	s.task = core.Task{ID: taskID, Status: "running", Phase: "执行前重新核对", Started: time.Now(), Total: len(p.Files), Bytes: p.Bytes}
 	s.mu.Unlock()
+	s.stateChanged()
 	go func() {
+		defer s.stateChanged()
+		defer cancel()
 		var e error
 		if p.RecoveryFrom != "" {
 			e = core.ValidateRecoveryPlan(ctx, p)
@@ -288,8 +321,10 @@ func (s *FileService) Start(id string, revision int) (string, error) {
 			s.task.Error = e.Error()
 			s.task.Phase = "已停止"
 			s.taskRunning = false
-			s.scan = nil
-			s.targetEntries = nil
+			s.taskCancel = nil
+			s.filesVersion++
+			state.scan = nil
+			state.targetEntries = nil
 			s.mu.Unlock()
 			return
 		}
@@ -309,9 +344,11 @@ func (s *FileService) Start(id string, revision int) (string, error) {
 		s.mu.Lock()
 		s.task = t
 		s.taskRunning = false
-		s.plan = nil
-		s.scan = nil
-		s.targetEntries = nil
+		s.taskCancel = nil
+		s.filesVersion++
+		state.plan = nil
+		state.scan = nil
+		state.targetEntries = nil
 		s.mu.Unlock()
 	}()
 	return taskID, nil
@@ -382,10 +419,13 @@ func (s *FileService) OpenReports(taskID string) error {
 	return fmt.Errorf("不支持的平台")
 }
 func (s *FileService) ExportReports(taskID string) (string, error) {
+	return s.exportReports(nil, taskID)
+}
+func (s *FileService) exportReports(window application.Window, taskID string) (string, error) {
 	if filepath.Base(taskID) != taskID || taskID == "" || taskID == "." || taskID == ".." {
 		return "", errors.New("无效任务标识")
 	}
-	target, e := s.ChooseDirectory()
+	target, e := s.chooseDirectory(window)
 	if e != nil || target == "" {
 		return "", e
 	}
@@ -450,6 +490,9 @@ func (s *FileService) InspectTask(id string) (core.Task, error) {
 	return t, e
 }
 func (s *FileService) PrepareRecovery(id string, revision int) (PreviewResult, error) {
+	return s.prepareRecovery("", id, revision)
+}
+func (s *FileService) prepareRecovery(session, id string, revision int) (PreviewResult, error) {
 	if id == "" || filepath.Base(id) != id || id == "." || id == ".." {
 		return PreviewResult{}, errors.New("无效任务标识")
 	}
@@ -461,15 +504,16 @@ func (s *FileService) PrepareRecovery(id string, revision int) (PreviewResult, e
 		return PreviewResult{}, errors.New("此文件操作需手动核对，不支持归并恢复")
 	}
 	s.mu.Lock()
+	state := s.mergePreviewLocked(session)
 	if s.taskRunning || s.fileOperationRunning {
 		s.mu.Unlock()
 		return PreviewResult{}, errors.New("请等待当前任务结束")
 	}
-	if s.previewCancel != nil {
-		s.previewCancel()
+	if state.previewCancel != nil {
+		state.previewCancel()
 	}
-	s.latestRevision = revision
-	s.plan = nil
+	state.latestRevision = revision
+	state.plan = nil
 	s.mu.Unlock()
 	p, e := core.RecoveryPlan(context.Background(), filepath.Join(s.tasksPath, id))
 	if e != nil {
@@ -478,13 +522,13 @@ func (s *FileService) PrepareRecovery(id string, revision int) (PreviewResult, e
 	p.Revision = revision
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if revision != s.latestRevision || s.taskRunning || s.fileOperationRunning {
+	if revision != state.latestRevision || s.taskRunning || s.fileOperationRunning {
 		return PreviewResult{}, errors.New("恢复预览已过期")
 	}
 	if _, err := os.Stat(filepath.Join(s.tasksPath, id, "summary.json")); err != nil {
 		return PreviewResult{}, errors.New("原任务日志已删除，请重新选择任务")
 	}
-	s.plan = p
+	state.plan = p
 	return result(p), nil
 }
 
@@ -493,11 +537,14 @@ func (s *FileService) DirectoryText(path string, hidden bool) (string, error) {
 }
 
 func (s *FileService) ExportDirectoryText(source string, hidden bool) (string, error) {
+	return s.exportDirectoryText(nil, source, hidden)
+}
+func (s *FileService) exportDirectoryText(window application.Window, source string, hidden bool) (string, error) {
 	root, err := core.Canonical(source)
 	if err != nil {
 		return "", err
 	}
-	destination, err := s.app.Dialog.SaveFile().SetFilename(filepath.Base(root)+"-目录结构.txt").AddFilter("文本文件", "*.txt").CanCreateDirectories(true).PromptForSingleSelection()
+	destination, err := s.app.Dialog.SaveFile().AttachToWindow(window).SetFilename(filepath.Base(root)+"-目录结构.txt").AddFilter("文本文件", "*.txt").CanCreateDirectories(true).PromptForSingleSelection()
 	if err != nil || destination == "" {
 		return "", err
 	}

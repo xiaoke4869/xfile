@@ -3,8 +3,9 @@ export default async function run(page){
  const style=locator=>locator.evaluate(el=>{const s=getComputedStyle(el);return {outline:s.outlineStyle,width:s.outlineWidth,color:s.outlineColor,border:s.borderColor,shadow:s.boxShadow}})
  const neutral=async locator=>{const s=await style(locator);assert(s.outline==='solid'&&s.width==='1px'&&s.color==='rgb(118, 118, 118)','键盘焦点没有使用细灰框：'+JSON.stringify(s))}
  const quiet=async locator=>{const s=await style(locator);assert(s.outline==='none'&&s.shadow==='none','鼠标聚焦仍有外框或光晕：'+JSON.stringify(s))}
- await page.setViewportSize({width:1000,height:680});await page.goto('http://127.0.0.1:5173/tests/archive.html')
- await page.getByRole('button',{name:'功能',exact:true}).click();await page.getByRole('menuitem',{name:'按属性归档',exact:true}).click()
+ await page.goto('http://127.0.0.1:5173');await page.evaluate(()=>localStorage.setItem('xfile.theme','light'))
+ await page.setViewportSize({width:1000,height:680});await page.goto('http://127.0.0.1:5173/tests/archive.html?feature=archive')
+
  await page.waitForFunction(()=>document.querySelector('.archive-page .merge-footer .primary')?.disabled===false)
  const target=page.getByRole('textbox',{name:'归档目标目录',exact:true})
  await target.click();await quiet(target)
@@ -28,7 +29,7 @@ export default async function run(page){
  await page.keyboard.press('ArrowDown');await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter')
  assert(await combo.textContent()==='修改日期','下拉框键盘操作失效')
  checks.push('归档输入、类型配置及后缀编辑区鼠标无外框，Tab/Shift+Tab灰色定位、错误红框、自定义下拉键盘操作')
- await page.goto('http://127.0.0.1:5173/tests/text-editor.html');await page.waitForFunction(()=>window.textFixture?.state.path==='/text')
+ await page.goto('http://127.0.0.1:5173/tests/text-editor.html');await page.waitForFunction(()=>window.textFixture?.state?.path==='/text')
  const list=page.locator('.file-panel.pane-active .table-scroll'),bounds=await list.boundingBox()
  await list.click({button:'right',position:{x:50,y:bounds.height-30}});await page.getByRole('menuitem',{name:'新建文本文件',exact:true}).click()
  const text=page.getByRole('textbox',{name:'文本内容',exact:true})

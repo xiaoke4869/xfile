@@ -1,6 +1,8 @@
 import { createApp } from 'vue'
-import { System } from '@wailsio/runtime'
 import App from './App.vue'
+import FeatureApp from './FeatureApp.vue'
+import { System } from '@wailsio/runtime'
+import { featureKind } from './feature-window'
 import { native } from './api'
 import { installSystemLogging } from './system-log'
 import { initializeTheme } from './theme'
@@ -12,6 +14,8 @@ if(native&&(System.IsMac()||/Mac/i.test(navigator.platform)))document.documentEl
 // Text inputs match :focus-visible even after a click; show rings only for keyboard navigation.
 document.addEventListener('keydown',event=>{if(event.key==='Tab')document.documentElement.classList.add('keyboard-navigation')},true)
 document.addEventListener('pointerdown',()=>document.documentElement.classList.remove('keyboard-navigation'),true)
-const app=createApp(App)
+// Both roots share the initial stylesheet; only the selected root is mounted.
+const app=createApp(featureKind?FeatureApp:App)
 installSystemLogging(app)
 app.mount('#app')
+export const ready=Promise.resolve()

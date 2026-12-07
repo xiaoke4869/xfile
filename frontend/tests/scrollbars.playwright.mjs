@@ -51,20 +51,21 @@ export default async function(page, origin='http://127.0.0.1:5173') {
  assert(await workspace.evaluate(el=>el.scrollLeft>0),'横向滑块不能拖动')
  checks.push('分屏横向滑块可拖动且不占布局高度')
 
- await page.evaluate(()=>{const s=window.marqueeFixture.state;s.view='structure';s.structureLoading=false;s.structureText=Array.from({length:150},(_,i)=>`${i} ${'long-directory/'.repeat(30)}`).join('\n')})
+ await page.goto(origin+'/tests/feature-pages.html?feature=structure');await page.locator('.structure-text').waitFor()
+ await page.evaluate(()=>{const s=document.querySelector('.structure-page').__vueParentComponent.setupState;s.structureLoading=false;s.structureText=Array.from({length:150},(_,i)=>`${i} ${'long-directory/'.repeat(30)}`).join('\n')})
  await frame()
  const pre=page.locator('.structure-text')
  assert(await pre.evaluate(el=>el.tagName==='PRE'&&el.scrollHeight>el.clientHeight&&el.scrollWidth>el.clientWidth),'目录结构未保留双向滚动')
- await page.evaluate(()=>window.marqueeFixture.state.structureText='short')
+ await page.evaluate(()=>document.querySelector('.structure-page').__vueParentComponent.setupState.structureText='short')
  await frame()
  assert(await pre.locator(':scope>.os-scrollbar').count()===2,'文本更新后滚动条丢失')
  await page.waitForFunction(()=>[...document.querySelectorAll('.structure-text>.os-scrollbar')].every(el=>getComputedStyle(el).opacity==='0'))
- await page.evaluate(()=>window.marqueeFixture.state.structureText=Array(200).fill('long '.repeat(100)).join('\n'));await frame()
+ await page.evaluate(()=>document.querySelector('.structure-page').__vueParentComponent.setupState.structureText=Array(200).fill('long '.repeat(100)).join('\n'));await frame()
  await pre.evaluate(el=>{el.scrollTop=100;el.scrollLeft=100})
  assert(await pre.evaluate(el=>el.scrollTop>0&&el.scrollLeft>0),'文本再次溢出后滚动失效')
  checks.push('pre 双向滚动、文本替换后滑块保留、无溢出隐藏及再次溢出恢复')
 
- await page.evaluate(()=>window.marqueeFixture.state.view='files');await frame()
+ await page.goto(origin+'/tests/marquee-selection.html');await page.waitForFunction(()=>window.marqueeFixture?.state?.path);await frame()
  await page.evaluate(()=>{const s=window.marqueeFixture.state;for(let i=0;i<50;i++)s.recentDirectories.record('/recent/'+i)})
  await frame();await page.getByRole('button',{name:'最近访问目录',exact:true}).click()
  const recent=page.locator('.recent-list')
@@ -87,7 +88,9 @@ export default async function(page, origin='http://127.0.0.1:5173') {
  await page.goto(origin+'/tests/marquee-selection.html')
  await page.waitForFunction(()=>window.marqueeFixture)
  await page.evaluate(async()=>{
-  const {createApp,h}=await import('/node_modules/.vite/deps/vue.js')
+  const vueURL=performance.getEntriesByType('resource').find(entry=>new URL(entry.name).pathname==='/node_modules/.vite/deps/vue.js')?.name
+  if(!vueURL)throw new Error('Vue runtime 未加载')
+  const {createApp,h}=await import(/* @vite-ignore */ vueURL)
   const {default:AppSelect}=await import('/src/components/AppSelect.vue')
   const host=document.createElement('div')
   host.style.cssText='position:fixed;top:200px;left:350px;width:200px'

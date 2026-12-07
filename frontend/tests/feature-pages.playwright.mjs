@@ -7,12 +7,9 @@ export default async function(page,origin='http://127.0.0.1:5173'){
  const picker=()=>page.locator('.directory-picker[open]')
  const names=['按属性归档','从文本创建目录','归并目录','递归提取文件','导出目录结构']
  async function open(name){
-  await page.goto(origin+'/tests/feature-pages.html')
-  await page.waitForFunction(()=>window.featureFixture?.state?.path==='/feature')
-  await page.getByRole('button',{name:'功能',exact:true}).click()
-  const items=await page.getByRole('menuitem').allTextContents()
-  assert(names.every(name=>items.some(item=>item.trim()===name)),'功能菜单命名不完整')
-  await page.getByRole('menuitem',{name,exact:true}).click();await frame()
+  const kinds={'按属性归档':'archive','从文本创建目录':'directories','归并目录':'merge','递归提取文件':'extract','导出目录结构':'structure'}
+  await page.goto(origin+'/tests/feature-pages.html?feature='+kinds[name])
+  await page.locator('.workspace-header h1').waitFor();await card().waitFor();await frame()
   assert(await root().locator('.workspace-header:visible h1').evaluate(el=>el.firstChild.textContent.trim())===name,'菜单与页头不一致：'+name)
  }
  async function selectPath(path,confirm=true){
@@ -62,7 +59,7 @@ export default async function(page,origin='http://127.0.0.1:5173'){
    await page.getByRole('button',{name:'添加',exact:true}).click();await selectPath('/feature/b')
    assert(await root().locator('.directory-card:visible').count()===2,'未保留多来源')
    await card().getByRole('button',{name:'更换来源目录',exact:true}).click();await selectPath('/feature/b')
-   assert(await page.evaluate(()=>featureFixture.state.config.sources[0].path)==='/feature/a','替换允许重复来源')
+   assert(await page.evaluate(()=>document.querySelector('.merge-page').__vueParentComponent.setupState.config.sources[0].path)==='/feature/a','替换允许重复来源')
    await page.getByRole('button',{name:'添加',exact:true}).click();await selectPath('/feature/b')
    assert(await root().locator('.directory-card:visible').count()===2,'新增允许重复来源')
    await root().locator('.directory-card:visible').last().getByRole('button',{name:/移除来源/}).click()
@@ -93,8 +90,7 @@ export default async function(page,origin='http://127.0.0.1:5173'){
   const calls=await page.evaluate(()=>featureFixture.calls.map(c=>c.name))
   assert(!calls.some(name=>/^(Start|Create|Export|Transfer|Delete|ChooseDirectory)/.test(name)),'配置或预览触发写入或原生选择器')
   assert(!(await page.evaluate(()=>featureFixture.unhandled)).length,'存在未处理异常')
-  await root().locator('.workspace-header:visible').getByRole('button',{name:'返回文件浏览',exact:true}).click()
-  assert(await page.locator('.browser-toolbar').isVisible(),'无法返回文件浏览')
+  assert(await root().locator('.workspace-header > .icon-button').count()===0,'独立窗口标题旁残留首页按钮：'+name)
   checks.push(name+'：命名、共享目录卡片/选择器、更换/取消/错误重试、长路径、小窗口与只读预览')
  }
  for(const name of ['归并目录','递归提取文件']){
@@ -137,8 +133,7 @@ export default async function(page,origin='http://127.0.0.1:5173'){
  await hidden.uncheck();await hidden.check();await hidden.uncheck()
  await page.waitForTimeout(250)
  assert(!(await text.textContent()).includes('.secret'),'旧的隐藏项目响应覆盖了最新预览')
- await root().locator('.workspace-header:visible').getByRole('button',{name:'返回文件浏览',exact:true}).click()
- await page.getByRole('button',{name:'功能',exact:true}).click();await page.getByRole('menuitem',{name:'导出目录结构',exact:true}).click()
+ await open('导出目录结构')
  assert(!(await hidden.isChecked()),'重新进入导出页未恢复默认选项')
  checks.push('隐藏文件：默认关闭、自动刷新、TXT 参数一致、快速切换旧响应隔离、重新进入重置')
  assert(!errors.length,errors.join(';'))

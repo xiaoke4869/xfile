@@ -5,18 +5,26 @@
 <!-- Start Vite, then run file-drag.playwright.mjs with a Playwright Page. No real filesystem writes. -->
 <script type="module">
 import { setTransport } from '@wailsio/runtime'
+import { mockSidebar } from './sidebar-fixture.mjs'
 import { nextTick } from 'vue'
 window.webkit={messageHandlers:{external:{postMessage(){}}}}
 const entry=(name,dir=false,link=false)=>({path:'/drag/'+name,name:name.split('/').pop(),dir,link,size:10,modified:0})
 const initial=[entry('00-target',true),entry('00-target/receiver.txt'),entry('00-target/sub',true),entry('00-target/sub/deep.txt'),entry('01-source',true),entry('01-source/child.txt'),entry('02-other',true),entry('10-a.txt'),entry('11-b.txt'),entry('12-c.txt'),entry('13-link',false,true),...Array.from({length:65},(_,i)=>entry(`20-scroll-${String(i).padStart(2,'0')}.txt`))]
 const calls=[],unhandled=[]
+const textFiles=new Map()
 let listing=[...initial],logs=[],request,heldList
 const deniedLists=new Set()
 const publish=task=>window._wails.dispatchWailsEvent({name:'xfile:operation',data:task})
 const children=dir=>listing.filter(e=>e.path.slice(0,e.path.lastIndexOf('/'))===dir)
 addEventListener('unhandledrejection',event=>unhandled.push(String(event.reason)))
 setTransport({async call(object,method,windowName,data){
+ if(object===6&&method===50){
+  const target=data.elementDetails
+  if(target?.id==='sidebar-favorites'&&target.attributes['data-file-drop-target']==='favorites')window._wails.dispatchWailsEvent({name:'xfile:favorite-drop',data:data.filenames})
+  return
+ }
  if(object!==0)return
+ const sidebar=mockSidebar(data);if(sidebar)return sidebar.value
  if(data.methodName?.endsWith('.RecordSystemLog'))return
  const name=data.methodName.split('.').pop(),args=data.args;calls.push({name,args})
  if(name==='Home')return {home:'/drag',locations:[{name:'系统目录',path:'/system'}]}
@@ -30,7 +38,17 @@ setTransport({async call(object,method,windowName,data){
   if(args[0]==='/drag'||args[0]==='/')return {...entry(''),path:args[0],name:args[0]==='/'?'/':'drag',dir:true}
   const found=listing.find(e=>e.path===args[0]);if(!found)throw new Error('文件不存在');return found
  }
- if(name==='ReadTextFileForOpen')return null
+ if(name==='FavoriteEntries'){
+  const entries=[],issues=[]
+  for(const path of args[0]){
+   const found=listing.find(e=>e.path===path)||(path==='/drag'||path==='/'?{...entry(''),path,name:path,dir:true}:undefined)
+   if(!found)issues.push({path,error:'文件不存在'})
+   else if(found.link)issues.push({path,error:'不支持链接'})
+   else entries.push({...found})
+  }
+  return {entries,issues}
+ }
+ if(name==='ReadTextFileForOpen')return textFiles.get(args[0])||null
  if(name==='OpenFile')return
  if(name==='InspectTask')return logs.find(task=>task.id===args[0])
  if(name==='TransferEntries'||name==='GroupFiles'||name==='DeleteEntries'){
@@ -42,7 +60,7 @@ setTransport({async call(object,method,windowName,data){
  }
  throw new Error('意外接口：'+name)
 }})
-await import('../src/main.ts')
+await (await import('../src/main.ts')).ready
 const state=document.querySelector('#app').__vue_app__._instance.setupState
 const flush=async()=>{for(let i=0;i<30;i++)await nextTick()}
 async function reset(){if(request)throw new Error('操作未完成');listing=[...initial];deniedLists.clear();state.expandedDirectories={};await state.navigate('/drag');await flush();document.querySelector('.table-scroll').scrollTop=0}
@@ -71,5 +89,5 @@ async function finish(failure=''){
  const task={...job.task,status:failure?'partial_failed':'succeeded',moved:items.filter(i=>!i.error).length,total:items.length,items}
  logs[0]=task;publish(task);job.resolve(job.name==='GroupFiles'?{folder,items}:{items});await flush();return folder
 }
-window.dragFixture={state,initial,calls,unhandled,reset,compact,finish,flush,deniedLists,setListing(next){listing=next},deferList(path){heldList={path}},releaseList(){const held=heldList;heldList=undefined;held.resolve(held.result)},get request(){return request},get listing(){return listing},get logs(){return logs}}
+window.dragFixture={state,initial,calls,unhandled,textFiles,reset,compact,finish,flush,deniedLists,setListing(next){listing=next},deferList(path){heldList={path}},releaseList(){const held=heldList;heldList=undefined;held.resolve(held.result)},get request(){return request},get listing(){return listing},get logs(){return logs}}
 </script></body></html>

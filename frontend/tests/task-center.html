@@ -5,6 +5,7 @@
 <!-- Run npm run dev, then open /tests/task-center.html. No real filesystem operations. -->
 <script type="module">
 import { setTransport } from '@wailsio/runtime'
+import { mockSidebar } from './sidebar-fixture.mjs'
 import { nextTick } from 'vue'
 window.webkit={messageHandlers:{external:{postMessage(){}}}}
 const entry=(name,dir=true,link=false)=>({path:'/center/'+name,name:name.split('/').pop(),dir,link,size:19,modified:0})
@@ -17,6 +18,7 @@ const dispatch=(name,data)=>window._wails.dispatchWailsEvent({name,data})
 setTransport({async call(object,method,windowName,request){
  if(object===10){cancelled++;return}
  if(object!==0)return
+ const sidebar=mockSidebar(request);if(sidebar)return sidebar.value
  if(request.methodName?.endsWith('.RecordSystemLog'))return
  const name=request.methodName.split('.').pop(),path=request.args[0]
  if(name==='Home')return {home:'/center',locations:[]}
@@ -33,7 +35,7 @@ setTransport({async call(object,method,windowName,request){
  if(name==='InspectTask'){inspected++;return {...persisted.find(t=>t.id===path),items:[{source:'/source/a',target:'/target/a',error:''}]}}
  throw new Error('意外接口：'+name)
 }})
-await import('../src/main.ts')
+await (await import('../src/main.ts')).ready
 const state=document.querySelector('#app').__vue_app__._instance.setupState
 const assert=(value,message)=>{if(!value)throw new Error(message)}
 const flush=async()=>{for(let i=0;i<25;i++)await nextTick()}

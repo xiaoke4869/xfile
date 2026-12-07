@@ -52,7 +52,7 @@ function open(left:string,right=''){
  if(working.value)return
  config.left=left;config.right=right;query.value='';filter.value='all';schedule()
 }
-function choose(side:'left'|'right'){if(working.value||props.running)return;pickerFor=side;picker.value?.open(config[side]||config.left||config.right||'/')}
+function choose(side:'left'|'right'){if(working.value)return;pickerFor=side;picker.value?.open(config[side]||config.left||config.right||'/')}
 function cancelPreview(){invalidate();notice.value='对比已取消，可刷新重试。'}
 async function start(){
  if(!canExecute.value||!preview.value)return
@@ -79,7 +79,7 @@ async function refreshTask(){
 async function cancelTask(){
  if(cancelling.value)return
  cancelling.value=true
- try{await api('Cancel')}catch(e){error.value=friendlyError(e);cancelling.value=false}
+ try{await api('Cancel',result.value?.id)}catch(e){error.value=friendlyError(e);cancelling.value=false}
 }
 async function reports(exporting=false){if(!result.value)return;try{await api(exporting?'ExportReports':'OpenReports',result.value.id)}catch(e){error.value=friendlyError(e)}}
 function attributes(side:CompareSide|null){
@@ -91,23 +91,24 @@ function attributes(side:CompareSide|null){
 function rowTitle(row:CompareRow){return [row.relative,'左：'+(row.left?.path||'不存在'),'右：'+(row.right?.path||'不存在'),row.target?'目标：'+row.target:'',row.reason].filter(Boolean).join('\n')}
 watch(()=>JSON.stringify(config),schedule)
 watch(()=>props.active,value=>{if(!value&&!working.value){invalidate();picker.value?.cancel()}else if(value&&!working.value)schedule()})
-watch(()=>props.running,value=>{if(value&&!working.value)invalidate()})
+watch(()=>props.running,value=>{if(!working.value){if(value)invalidate();else refresh()}})
 onMounted(()=>{if(native)offProgress=Events.On('xfile:compare-preview',event=>{const value=event.data as CompareProgress;if(value.revision===revision&&loading.value)progress.value=value})})
 onUnmounted(()=>{disposed=true;invalidate();clearTimeout(poll);offProgress?.()})
-defineExpose({open})
+function refresh(){if(!working.value&&!result.value)schedule()}
+defineExpose({open,refresh})
 </script>
 
 <template>
  <div class="compare-page">
  <FeatureHeader title="双目录对比与合并" :disabled="working" @back="emit('back')"/>
  <div class="merge-workspace compare-workspace">
-  <section v-scrollbars class="config-panel"><fieldset :disabled="working||running">
-   <div class="form-section"><h2>左目录</h2><DirectoryCard :path="config.left" :label="config.left?'更换左目录':'选择左目录'" :disabled="working||running" @choose="choose('left')"/></div>
-   <div class="form-section"><h2>右目录</h2><DirectoryCard :path="config.right" :label="config.right?'更换右目录':'选择右目录'" :disabled="working||running" @choose="choose('right')"/></div>
-   <div class="form-section"><h2>合并规则</h2><label class="form-label"><span>合并方向</span><AppSelect v-model="config.direction" :options="directions" :disabled="working||running" aria-label="合并方向"/></label><label class="form-label"><span>同名内容不同</span><AppSelect v-model="config.conflict" :options="conflicts" :disabled="working||running" aria-label="同名处理"/></label><p class="compare-note">递归比较，包含隐藏项目。来源和目标独有内容保留；相同文件不重复复制。</p><p class="compare-note">不跟随链接。类型、名称冲突或读取失败时先处理问题，再执行整批合并。</p></div>
+  <section v-scrollbars class="config-panel"><fieldset :disabled="working">
+   <div class="form-section"><h2>左目录</h2><DirectoryCard :path="config.left" :label="config.left?'更换左目录':'选择左目录'" :disabled="working" @choose="choose('left')"/></div>
+   <div class="form-section"><h2>右目录</h2><DirectoryCard :path="config.right" :label="config.right?'更换右目录':'选择右目录'" :disabled="working" @choose="choose('right')"/></div>
+   <div class="form-section"><h2>合并规则</h2><label class="form-label"><span>合并方向</span><AppSelect v-model="config.direction" :options="directions" :disabled="working" aria-label="合并方向"/></label><label class="form-label"><span>同名内容不同</span><AppSelect v-model="config.conflict" :options="conflicts" :disabled="working" aria-label="同名处理"/></label><p class="compare-note">递归比较，包含隐藏项目。来源和目标独有内容保留；相同文件不重复复制。</p><p class="compare-note">不跟随链接。类型、名称冲突或读取失败时先处理问题，再执行整批合并。</p></div>
   </fieldset></section>
   <section class="preview-panel">
-   <div class="preview-heading"><div><h2>对比与操作预览</h2><p :title="target">{{target||'选择两个目录后查看差异'}}</p></div><button class="button small" :disabled="working||running||!config.left||!config.right" @click="schedule"><Refresh :class="{spin:loading}"/>刷新对比</button></div>
+   <div class="preview-heading"><div><h2>对比与操作预览</h2><p :title="target">{{target||'选择两个目录后查看差异'}}</p></div><button class="button small" :disabled="working||!config.left||!config.right" @click="schedule"><Refresh :class="{spin:loading}"/>刷新对比</button></div>
    <div v-if="loading" class="compare-feedback" role="status"><Loading class="spin"/><span>{{progress?.phase||'正在准备对比…'}}<small v-if="progress">已枚举 {{progress.entries}} 项<template v-if="progress.totalBytes"> · 已校验 {{size(progress.doneBytes)}} / {{size(progress.totalBytes)}}</template></small></span><button class="text-button" @click="cancelPreview">取消对比</button></div>
    <p v-if="error" class="compare-feedback error-text" role="alert">{{error}}</p><p v-if="notice" class="compare-feedback" role="status">{{notice}}</p>
    <div v-if="preview?.issues.length" v-scrollbars class="compare-issues" role="alert"><strong>{{preview.issues.length}} 项问题阻止执行</strong><p v-for="issue in preview.issues" :key="issue">{{issue}}</p></div>
