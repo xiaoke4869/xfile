@@ -1,0 +1,54 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>任务页交互检查</title></head><body><div id="app"></div><script type="module">
+import {setTransport} from '@wailsio/runtime'
+import {mockSidebar} from './sidebar-fixture.mjs'
+window.webkit={messageHandlers:{external:{postMessage(){}}}}
+const make=(id,operation,status,total=3)=>({id,operation,status,total,moved:status==='succeeded'?total:status==='partial_failed'?2:0,unknown:0,error:status==='partial_failed'?'有一个项目没有完成':'',phase:'已结束',started:`2026-12-09T${id==='rename'?'16':'15'}:10:00+08:00`,finished:'2026-12-09T16:10:01+08:00',directory:'/logs/'+id,source:'/work/很长的任务目录/'+id,target:'/archive/'+id,searchText:'/work/其他项/needle.txt',rollbackAvailable:['move','rename'].includes(operation)?total:0,items:Array.from({length:total},(_,i)=>({source:`/work/${id}/original-${i}.txt`,target:`/archive/${id}/changed-${i}.txt`,error:status==='partial_failed'&&i===2?'permission denied':'',changed:true,order:i+1}))})
+let tasks=[make('rename','rename','succeeded'),make('move','move','succeeded'),make('copy','copy','partial_failed'),make('merge','','recovery_required')]
+let mode='normal',releaseRollback
+const calls=[],errors=[]
+const dispatch=task=>window._wails.dispatchWailsEvent({name:'xfile:operation',data:task})
+setTransport({async call(object,method,windowName,request){
+ if(object!==0)return
+ const sidebar=mockSidebar(request);if(sidebar)return sidebar.value
+ const name=request.methodName.split('.').pop(),[id]=request.args
+ calls.push([name,...request.args])
+ if(name==='RecordSystemLog')return
+ if(name==='Home')return {home:'/work',locations:[]}
+ if(name==='List')return []
+ if(name==='Tasks')return tasks.map(({items,...task})=>structuredClone(task))
+ if(name==='InspectTask'){
+  const task=tasks.find(t=>t.id===id)
+  if(!task)throw new Error('任务已被删除')
+  return structuredClone(task)
+ }
+ if(name==='PreviewRollback'){
+  if(mode==='missing')throw new Error('原目录不存在，回滚已中断（不会自动创建）：/work/missing')
+  if(mode==='conflict')throw new Error('原路径已存在，回滚已中断（不会覆盖或自动编号）')
+  const task=tasks.find(t=>t.id===id)
+  return {taskId:id,completed:task.rollback?.completed||0,items:task.items.filter(item=>item.rollbackState!=='completed').map((item,index)=>({index,current:item.target,original:item.source}))}
+ }
+ if(name==='RollbackOperation'){
+  const task=tasks.find(t=>t.id===id)
+  task.rollback={status:'running',total:task.total,completed:task.rollback?.completed||0,started:new Date().toISOString(),finished:''}
+  dispatch({...task,items:undefined})
+  if(mode==='hold')await new Promise(resolve=>releaseRollback=resolve)
+  if(mode==='interrupt'){
+   task.items[0].rollbackState='completed';task.rollback={...task.rollback,status:'interrupted',completed:1,error:'原目录已删除，回滚中断'};task.rollbackAvailable=task.total-1
+   dispatch({...task,items:undefined});throw new Error('原目录已删除，回滚中断')
+  }
+  for(const item of task.items)item.rollbackState='completed'
+  task.rollback={...task.rollback,status:'completed',completed:task.total,finished:new Date().toISOString()};task.rollbackAvailable=0
+  dispatch({...task,items:undefined});return structuredClone(task)
+ }
+ if(name==='DeleteTask'){tasks=tasks.filter(t=>t.id!==id);return}
+ if(name==='ClearTasks'){tasks=[];return}
+ if(name==='OpenReports'||name==='OpenRecovery')return
+ if(name==='ExportReports')return '/export/report'
+ throw new Error('意外接口：'+name)
+}})
+addEventListener('unhandledrejection',event=>errors.push(String(event.reason)))
+await (await import('../src/main.ts')).ready
+const state=document.querySelector('#app').__vue_app__._instance.setupState
+window.historyFixture={state,calls,errors,setMode(value){mode=value},async remove(id){tasks=tasks.filter(task=>task.id!==id);await state.loadTasks()},release(){releaseRollback?.()},async long(){tasks=Array.from({length:80},(_,i)=>make('long-'+i,i%2?'copy':'move',i%3?'succeeded':'partial_failed'));await state.loadTasks()},async empty(){tasks=[];await state.loadTasks()},async legacy(){tasks=[{...make('legacy','rename','succeeded'),rollbackAvailable:0}];await state.loadTasks()}}
+state.view='tasks';await state.loadTasks()
+</script></body></html>

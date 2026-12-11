@@ -1,7 +1,7 @@
 import { onMounted,onUnmounted,ref,watch,type Ref } from 'vue'
 import type { Entry } from './types'
 
-export function useMarqueeSelection(selected:Ref<Entry[]>,disabled:Ref<boolean>){
+export function useMarqueeSelection(selected:Ref<Entry[]>,disabled:Ref<boolean>,virtualRows?:()=>{entries:Entry[];rowHeight:number;top:number}){
  const scroll=ref<HTMLElement>(),box=ref<{left:number;top:number;width:number;height:number}>()
  const rows=new Map<string,{entry:Entry;element:HTMLElement}>()
  let drag:{id:number;x:number;y:number;clientX:number;clientY:number;startX:number;startY:number;previous:Entry[];additive:boolean;active:boolean}|undefined
@@ -19,7 +19,11 @@ export function useMarqueeSelection(selected:Ref<Entry[]>,disabled:Ref<boolean>)
   const left=Math.min(drag.x,x),top=Math.min(drag.y,y),right=Math.max(drag.x,x),bottom=Math.max(drag.y,y)
   box.value={left,top,width:right-left,height:bottom-top}
   const result=new Map((drag.additive?drag.previous:[]).map(entry=>[entry.path,entry]))
-  for(const {entry,element} of rows.values()){
+  if(virtualRows){
+   const data=virtualRows(),first=Math.max(0,Math.floor((top-data.top)/data.rowHeight)),last=Math.min(data.entries.length,Math.ceil((bottom-data.top)/data.rowHeight))
+   if(right>0&&left<el.clientWidth)for(const entry of data.entries.slice(first,last))if(!entry.link)result.set(entry.path,entry)
+  }
+  for(const {entry,element} of virtualRows?[]:rows.values()){
    if(entry.link||!el.contains(element))continue
    const bounds=element.getBoundingClientRect()
    const rowLeft=bounds.left-rect.left+el.scrollLeft,rowTop=bounds.top-rect.top+el.scrollTop
@@ -72,8 +76,7 @@ export function useMarqueeSelection(selected:Ref<Entry[]>,disabled:Ref<boolean>)
   if(!el||disabled.value||event.button!==0||event.pointerType!=='mouse'||target.closest('button,input,a,thead,.file-entry-target'))return
   const rect=el.getBoundingClientRect(),header=el.querySelector('thead')?.getBoundingClientRect()||{bottom:rect.top}
   if(event.clientX>=rect.left+el.clientWidth||event.clientY>=rect.top+el.clientHeight||event.clientY<header.bottom)return
-  event.preventDefault()
-  el.closest<HTMLElement>('.file-panel,.station-panel')?.focus({preventScroll:true})
+  event.preventDefault();(el.closest<HTMLElement>('.file-panel,.station-panel')||el).focus({preventScroll:true})
   drag={id:event.pointerId,x:event.clientX-rect.left+el.scrollLeft,y:event.clientY-rect.top+el.scrollTop,clientX:event.clientX,clientY:event.clientY,startX:event.clientX,startY:event.clientY,previous:[...selected.value],additive:event.ctrlKey||event.metaKey||event.shiftKey,active:false}
   window.addEventListener('pointermove',move,{passive:false})
   window.addEventListener('pointerup',up)

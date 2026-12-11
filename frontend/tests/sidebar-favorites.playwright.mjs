@@ -18,7 +18,7 @@ export default async function(page,origin='http://127.0.0.1:5173'){
   assert((await page.locator('.file-drag-preview').textContent()).includes(`收藏 ${paths.length} 个项目`),'收藏拖动提示错误')
   if(release){await page.mouse.up();await frame();await page.waitForFunction(()=>!window.dragFixture.state.favoriteBusy)}
  }
- async function external(paths,locator=page.locator('#sidebar-favorites .favorite-drop-hint')){
+ async function external(paths,locator=page.locator('#sidebar-favorites .locations-heading')){
   const point=await center(locator)
   await page.evaluate(({paths,point})=>{
    window._wails.flags={...window._wails.flags,enableFileDrop:true}
@@ -50,7 +50,7 @@ export default async function(page,origin='http://127.0.0.1:5173'){
  assert(await page.evaluate(()=>window.dragFixture.state.path==='/drag'&&!window.dragFixture.request&&window.dragFixture.calls.every(call=>!['TransferEntries','GroupFiles','DeleteEntries'].includes(call.name))),'收藏触发了移动或导航')
  assert((await saved()).favorites.find(f=>f.path===a)?.dir===false&&(await saved()).favorites.find(f=>f.path===folder)?.dir===true,'文件/目录类型未保存')
  const count=(await keys()).length
- await drag([a,folder],page.locator('.favorite-drop-hint'))
+ await drag([a,folder],page.locator('#sidebar-favorites .locations-heading'))
  assert((await keys()).length===count,'重复拖入产生重复收藏')
  assert(await favorite(a).getAttribute('title')===a&&await favorite(a).locator('img').getAttribute('src')!==await favorite(folder).locator('img').getAttribute('src'),'图标或完整路径错误')
  await drag(['/drag/02-other'],favorite(target),false);await page.keyboard.press('Escape');await page.mouse.up();await frame()

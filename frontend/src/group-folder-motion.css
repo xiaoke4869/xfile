@@ -1,0 +1,11 @@
+.group-folder-motion{position:fixed;z-index:120;pointer-events:none;overflow:hidden;isolation:isolate;color:var(--text);font-family:inherit}
+.group-folder-source{position:absolute;display:flex;align-items:center;border:1px solid var(--border-control);border-radius:5px;background:var(--surface-subtle);box-shadow:0 3px 9px #0000000b;transform-origin:center;will-change:transform,opacity;overflow:hidden;z-index:2}
+.group-folder-source .file-entry-target{display:flex;align-items:center;gap:8px;width:100%;min-width:0;padding:0 3px;pointer-events:none}
+.group-folder-source .file-drag-icon{display:flex;align-items:center;flex-shrink:0}
+.group-folder-source .file-label{font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.group-folder-arrival{position:absolute;width:64px;height:53px;transform-origin:center;perspective:400px;will-change:transform,opacity;z-index:3}
+.group-folder-back{position:absolute;inset:7px 0 0;background:#dba742;border-radius:4px}
+.group-folder-back::before{content:'';position:absolute;left:0;top:-6px;width:27px;height:10px;border-radius:4px 5px 0 0;background:#dba742}
+.group-folder-paper{position:absolute;left:9px;right:9px;top:13px;height:26px;background:#fff8e7;border-radius:2px;border-top:2px solid #fffdf6}
+.group-folder-front{position:absolute;inset:17px 0 0;background:#e8b85a;border-radius:3px 3px 5px 5px;transform-origin:center bottom;border-top:1px solid #f9d98f}
+@media(prefers-reduced-motion:reduce){.group-folder-motion{display:none}}

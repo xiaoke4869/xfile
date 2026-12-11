@@ -1,0 +1,76 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><title>全局搜索检查</title></head><body><div id="app"></div><script type="module">
+import {setTransport} from '@wailsio/runtime'
+import {mockSidebar} from './sidebar-fixture.mjs'
+window.webkit={messageHandlers:{external:{postMessage(){}}}}
+const calls=[],unhandled=[],sessions=new Map(),params=new URLSearchParams(location.search)
+const root={id:'root',path:'/search',fast:false,volume:'test',mode:'fsevents',status:'ready',count:450,issues:[],issueCount:0,updated:1,error:''}
+const f=window.searchFixture={calls,unhandled,roots:[root],scanHistory:[],skipRules:[{id:'system',path:'/Applications',enabled:true,preset:true}],skipConfiguration:{paths:[],overrides:{}},generation:'1',delay:false,pending:[],complete:true,partial:false,running:false,filesVersion:0,next:0,total:450,clipboard:{paths:[],cut:false},actions:[],location:null}
+Object.defineProperty(f,'clipboard',{get(){return JSON.parse(localStorage.getItem('search-fixture-clipboard')||'{"paths":[],"cut":false}')},set(value){localStorage.setItem('search-fixture-clipboard',JSON.stringify(value))}})
+const folders=new Set(['/','/search','/extra','/excluded','/search/subdirectory'])
+const entry=path=>({path,name:path.split('/').pop(),dir:folders.has(path),link:false,size:0,modified:0})
+function fixtureTimings(){
+ if(f.scanTimings)return structuredClone(f.scanTimings)
+ const timings=new Map()
+ for(const row of f.scanHistory){row.batchID||='batch-1';let path=row.path;const root=f.roots.find(r=>r.id===row.rootID)?.path;while(root&&(path===root||path.startsWith(root+'/'))){const key=JSON.stringify([row.rootID,row.batchID,path]);const timing=timings.get(key)||{rootID:row.rootID,batchID:row.batchID,path,elapsed:0};timing.elapsed+=row.elapsed;timings.set(key,timing);if(path===root)break;path=path.slice(0,path.lastIndexOf('/'))||'/';}}
+ return [...timings.values()]
+}
+addEventListener('unhandledrejection',e=>unhandled.push(String(e.reason)))
+f.changed=()=>{f.generation=String(Number(f.generation)+1);window._wails.dispatchWailsEvent({name:'xfile:search-state',data:null})}
+setTransport({async call(object,method,windowName,request){
+ if(object!==0)return
+ const name=request.methodName.split('.').pop(),args=request.args;calls.push({name,args})
+ if(name==='FeatureWindowContext')return {kind:'search',name:'feature-search',platform:'darwin',directory:'/search',sources:[],otherDirectory:'',recoveryId:''}
+ if(name==='WindowState')return {running:f.running,task:{},filesVersion:f.filesVersion,logsVersion:0}
+ if(name==='SearchIndexState'){const scanTimings=fixtureTimings();return {stopped:!!f.stopped,roots:structuredClone(f.roots),scanHistory:structuredClone(f.scanHistory),scanTimings,generation:f.generation,skipRules:structuredClone(f.skipRules),skipConfiguration:structuredClone(f.skipConfiguration),suggestions:[{id:'',path:'/home/test',fast:false}],fastAvailable:true}}
+ if(name==='StopSearchIndex'||name==='ContinueSearchIndex'){
+  if(f.controlDelay)await new Promise(resolve=>f.releaseControl=resolve)
+  if(f.controlError)throw Error(f.controlError)
+  const stopped=name==='StopSearchIndex',id=args[0]
+  if(!id)f.stopped=stopped;else if(!stopped)f.stopped=false
+  for(const r of f.roots)if(!id||r.id===id){r.status=stopped?'stopped':'ready';r.scanning=null}
+  f.changed();return
+ }
+ if(name==='SaveSearchRoots'){if(f.saveError)throw Error(f.saveError);f.roots=args[0].map((r,i)=>({...root,...r,id:r.id||'root'+i}));f.changed();return}
+ if(name==='SkipSearchDirectory'){
+  if(f.skipError)throw Error(f.skipError)
+  f.skipConfiguration.paths.push(args[0]);for(const row of f.scanHistory){if(row.path===args[0]||row.path.startsWith(args[0]+'/'))row.status='skipped'};for(const r of f.roots){if(r.scanning?.path===args[0])r.scanning=null}f.changed();return
+ }
+ if(name==='SaveSearchSkips'){if(f.skipError)throw Error(f.skipError);f.skipConfiguration=structuredClone(args[0]);f.changed();return}
+ if(name==='ChooseSearchDirectory')throw Error('不应调用系统选择器')
+ if(name==='StartSearch'){
+  const id='session-'+(++f.next),q=args[1];sessions.set(id,{q,generation:f.generation,total:f.total,partial:f.partial})
+  if(f.delay)return await new Promise(resolve=>f.pending.push(()=>resolve(id)))
+  return id
+ }
+ if(name==='CancelSearch'||name==='RefreshSearchIndex'||name==='RebuildSearchIndex'||name==='RecordSystemLog')return
+ if(name==='SearchPage'){
+  const id=args[0],s=sessions.get(id);if(!s)throw Error('搜索会话不可用')
+  const offset=args[1]?Number(args[1].split(':')[1]):0,total=s.q.text==='无匹配'?0:s.total
+  const items=Array.from({length:Math.max(0,Math.min(args[2],total-offset))},(_,index)=>{const n=offset+index,kind=n===1?'directory':n===2?'link':'file',name=s.q.text+'-'+String(n).padStart(3,'0')+(kind==='file'?'.txt':'');return {id:id+':root:'+n,path:'/search/'+name,name,kind,rootID:'root',objectID:String(n),size:n===1?null:(n*37)%100003,modified:1730000000000+n*1000}})
+  return {session:id,generation:s.generation,items,cursor:offset+items.length<total||!f.complete?id+':'+(offset+items.length):'',total,complete:f.complete,pending:false,partial:s.partial,error:''}
+ }
+ if(name==='SearchResultPaths')return args[0].map(item=>item.path)
+ if(name==='SearchEntryLocation'){f.actions.push([args[0].id,args[1]?'open':'locate']);return}
+ if(name==='FileClipboard')return structuredClone(f.clipboard)
+ if(name==='SetFileClipboard'){f.clipboard={paths:[...args[0]],cut:args[1]};return structuredClone(f.clipboard)}
+ if(name==='PasteFileClipboard'){const value={items:f.clipboard.paths.map(source=>({source,target:args[0]+'/'+source.split('/').pop(),error:'',changed:f.clipboard.cut}))};if(f.clipboard.cut)f.clipboard={paths:[],cut:true};return value}
+ if(name==='MeasureDirectory')return {bytes:76543,files:3,folders:1,error:f.measureError||''}
+ if(name==='DeleteEntries')return {items:args[0].map(source=>({source,target:'',error:source===f.deleteFailure?'删除失败':''}))}
+ if(name==='SearchResultAction'){if(f.actionError)throw Error(f.actionError);f.actions.push(args);return '/search/copied.txt'}
+ if(name==='Home'){if(params.has('slow'))return await new Promise(resolve=>f.resolveHome=()=>resolve({home:'/search',locations:[]}));return {home:'/search',locations:[{name:'个人目录',path:'/search'}],platform:'darwin'}}
+ if(name==='TakeSearchLocation'){const value=f.location;f.location=null;return value}
+ if(name==='Tasks')return []
+ if(name==='LocalDisks')return [{name:'Macintosh HD',path:'/'}]
+ if(name==='LocalDisk')return {name:'Macintosh HD',path:'/',capacityKnown:true,totalBytes:1000000000,freeBytes:500000000}
+ if(name==='List'&&args[0].startsWith('/search/')&&!folders.has(args[0]))return [{path:args[0]+'/nested.txt',name:'nested.txt',dir:false,link:false,size:555,modified:1730000000000}]
+ if(name==='List'&&!params.has('main')){if(f.readError===args[0])throw Error('没有读取权限');const p=args[0],paths=p==='/'?['/search','/extra','/excluded']:p==='/search'?['/search/subdirectory']:[];if(!folders.has(p))throw Error('目录不存在');return paths.map(entry)}
+ if(name==='List')return args[0]==='/search'?[entry('/search/located.txt'),...(f.manyHidden?Array.from({length:450},(_,i)=>entry('/search/.hidden-'+String(i).padStart(3,'0')+'.txt')):[])]:[]
+ if(name==='EntryInfo'){const path=args[0].replace(/\/+$/,'')||'/';if(!params.has('main')&&!folders.has(path))throw Error('目录不存在');return entry(path)}
+ if(name==='OpenFeature'){f.opened=args[0];return}
+ const sidebar=mockSidebar(request);if(sidebar)return sidebar.value
+ throw Error('unexpected method '+name)
+}})
+if(params.get('main'))history.replaceState(null,'',location.pathname+'?main=1');else history.replaceState(null,'',location.pathname+'?feature=search')
+await (await import('../src/main.ts')).ready
+f.state=document.querySelector('#app').__vue_app__._instance.setupState
+</script></body></html>

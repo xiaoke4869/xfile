@@ -9,6 +9,7 @@ export default async function(page,origin='http://127.0.0.1:5173'){
  async function selectRight(path='/compare/right'){
   await root().getByRole('button',{name:/选择右目录|更换右目录/}).click()
   const picker=page.locator('.directory-picker[open]')
+  await picker.getByRole('button',{name:'编辑路径',exact:true}).click()
   await picker.getByRole('textbox',{name:'目标选择路径',exact:true}).fill(path)
   await picker.getByRole('textbox',{name:'目标选择路径',exact:true}).press('Enter')
   await picker.getByRole('button',{name:'选择此目录',exact:true}).click()
@@ -48,8 +49,8 @@ export default async function(page,origin='http://127.0.0.1:5173'){
  checks.push('功能入口、统一左右配置、目录选择取消、只读预览、搜索筛选保持完整执行范围、方向与重名预览、确认取消、两种窗口布局')
  const longPath=await page.evaluate(()=>compareFixture.longPath)
  await selectRight(longPath);await ready()
- const pathLayout=await root().locator('.directory-card-path').last().evaluate(el=>({overflow:el.scrollWidth>el.clientWidth,title:el.title}))
- assert(!pathLayout.overflow&&pathLayout.title===longPath,'长路径卡片溢出或不完整')
+ const pathLayout=await root().locator('.directory-card-row input').last().evaluate(el=>({ellipsis:getComputedStyle(el).textOverflow,value:el.value,title:el.title}))
+ assert(pathLayout.ellipsis==='ellipsis'&&pathLayout.value===longPath&&pathLayout.title===longPath,'长路径卡片溢出或不完整')
  await selectRight();await ready()
  await page.evaluate(()=>compareFixture.many=5000);await root().getByRole('button',{name:'刷新对比',exact:true}).click();await ready()
  assert(await root().locator('.compare-row').count()<100,'结果未采用虚拟列表')

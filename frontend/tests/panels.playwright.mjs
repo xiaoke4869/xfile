@@ -2,7 +2,7 @@
 export default async function(page,origin='http://127.0.0.1:5173'){
  const assert=(value,message)=>{if(!value)throw new Error(message)}
  const errors=[];page.on('pageerror',error=>errors.push(error.message))
- const settle=()=>page.waitForTimeout(350)
+ const settle=async()=>{await page.waitForTimeout(350);await page.waitForFunction(()=>!document.querySelector('.station-morph-surface'))}
  const selectors=['.station-panel','.task-center-panel','.recent-panel']
  const labels=['文件中转站','任务中心','最近访问目录']
  const chrome=locator=>locator.evaluate(el=>{

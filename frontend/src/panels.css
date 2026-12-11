@@ -1,7 +1,7 @@
 /* Shared chrome for the three anchored tools and the movable text editor. */
 .tool-panel.tool-panel{
  --tool-surface:var(--panel);
- --tool-header:var(--surface-muted);
+ --tool-header:var(--bar-surface);
  --tool-border:var(--line);
  --tool-text:var(--text);
  --tool-muted:var(--muted);

@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><title>展开目录递归重算检查</title></head>
+<body><div id="app"></div>
+<!-- Start Vite, then open /tests/expanded-size-recalculation.html. No filesystem writes. -->
+<script type="module">
+import {setTransport} from '@wailsio/runtime'
+import {mockSidebar} from './sidebar-fixture.mjs'
+import {nextTick} from 'vue'
+window.webkit={messageHandlers:{external:{postMessage(){}}}}
+const root='/recalculate',a=root+'/a',child=a+'/child',deep=child+'/deep',leaf=deep+'/leaf',closed=a+'/closed',hidden=a+'/.hidden',b=root+'/b',other=b+'/other',similar=root+'/a-other'
+const entry=(path,dir=true,link=false)=>({path,name:path.split(/[\\/]/).pop(),dir,link,size:12,modified:0})
+const lists={
+ [root]:[entry(a),entry(b),entry(similar)],
+ [a]:[entry(child),entry(closed),entry(hidden),entry(a+'/link',true,true),entry(a+'/file.txt',false)],
+ [child]:[entry(deep)],[deep]:[entry(leaf)],[closed]:[entry(closed+'/unseen')],[b]:[entry(other)],
+ 'C:\\':[{...entry('C:\\a'),name:'a'}],
+ 'C:\\a':[{...entry('C:\\a\\nested'),name:'nested'}],
+}
+const calls=[],listCalls=[],pending=[],unhandled=[],checks=[]
+let cancelled=0
+addEventListener('unhandledrejection',event=>unhandled.push(String(event.reason)))
+setTransport({async call(object,method,windowName,request){
+ if(object===10){cancelled++;return}
+ if(object!==0)return
+ const sidebar=mockSidebar(request);if(sidebar)return sidebar.value
+ if(request.methodName?.endsWith('.RecordSystemLog'))return
+ const name=request.methodName.split('.').pop(),path=request.args[0]
+ if(name==='Home')return {home:root,locations:[]}
+ if(name==='Tasks')return []
+ if(name==='List'){listCalls.push(path);return lists[path]||[]}
+ if(name==='MeasureDirectory'||name==='MeasureDirectoryTree'){calls.push(path);return new Promise(resolve=>pending.push({path,targets:request.args[2]||[],resolve}))}
+ throw new Error('意外接口：'+name)
+}})
+await (await import('../src/main.ts')).ready
+const state=document.querySelector('#app').__vue_app__._instance.setupState
+const assert=(value,message)=>{if(!value)throw new Error(message)}
+const flush=async()=>{for(let i=0;i<30;i++)await nextTick()}
+const click=async(label,index=0)=>{
+ const panel=document.querySelectorAll('.file-panel')[index],button=panel.querySelector(`[aria-label="${label}"]`)
+ assert(button&&!button.disabled,'按钮不可用：'+label);button.click();await flush()
+}
+const paths=()=>state.sizeTasks.map(task=>task.path)
+const same=(actual,expected)=>JSON.stringify([...actual].sort())===JSON.stringify([...expected].sort())
+const batch=expected=>assert(same(paths(),expected),'计算范围错误：'+JSON.stringify(paths()))
+const finish=async(expected,bytes,error='',overrides={})=>{
+ assert(pending.length===1&&pending[0].path===expected,'执行顺序或并发错误：'+JSON.stringify(pending.map(task=>task.path)))
+ const request=pending.shift()
+ const directories=Object.fromEntries(request.targets.map(path=>[path,{bytes,files:1,folders:0,...overrides[path]}]))
+ request.resolve({bytes,files:1,folders:0,error,directories});await flush()
+}
+const drain=async(expected,bytes)=>{
+ assert(pending.length===1&&same([pending[0].path,...pending[0].targets],expected),'父子目录未合并为一次扫描：'+JSON.stringify(pending.map(item=>({path:item.path,targets:item.targets})))+' expected '+JSON.stringify(expected))
+ await finish(pending[0].path,bytes)
+ assert(!pending.length&&!state.sizesPending,'合并结果返回后仍有重复计算')
+}
+try{
+ await flush()
+ await click('展开 a');await click('展开 child');await click('展开 deep');await click('展开 b')
+ assert(!calls.length,'展开目录自动触发计算')
+ Object.assign(state.directorySizes,{[a]:1,[child]:2,[deep]:3,[leaf]:4,[closed]:5,[hidden]:6,[b]:7,[other]:8,[similar]:9})
+ await flush()
+ const expanded=Object.keys(state.expandedDirectories),listed=listCalls.length
+ await click('重新计算文件夹 a 的大小');batch([a,child,deep,leaf,closed])
+ assert(document.querySelectorAll('.folder-size-button[aria-busy="true"]').length===5,'子目录未显示计算中')
+ assert(state.selected.length===0&&state.path===root&&same(Object.keys(state.expandedDirectories),expanded),'点击改变选择、路径或展开状态')
+ const revision=state.centerRevision
+ state.calculateDirectorySize(a,[child,deep,leaf,closed]);await flush();batch([a,child,deep,leaf,closed])
+ assert(state.centerRevision===revision&&pending.length===1,'重复点击创建新批次或并发请求')
+ await drain([a,child,deep,leaf,closed],100)
+ assert([a,child,deep,leaf,closed].every(path=>state.directorySizes[path]===100),'已有成功结果未重算更新')
+ assert(state.directorySizes[b]===7&&state.directorySizes[other]===8&&state.directorySizes[hidden]===6&&state.directorySizes[similar]===9,'影响了其他分支、隐藏项或同前缀目录')
+ assert(listCalls.length===listed&&!listCalls.includes(closed),'重算额外读取或展开了收起目录')
+ checks.push('多层展示目录及收起行重新计算、旧值更新、状态保持、链接/文件/隐藏项/其他根目录排除、同批去重')
+
+ await click('重新计算文件夹 child 的大小');batch([child,deep,leaf]);await drain([child,deep,leaf],101)
+ assert(state.directorySizes[a]===100&&state.directorySizes[closed]===100&&state.directorySizes[b]===7,'嵌套重算影响祖先、兄弟或其他分支')
+ await click('重新计算文件夹 deep 的大小');batch([deep,leaf]);await drain([deep,leaf],102)
+ await click('收起 deep');await click('重新计算文件夹 deep 的大小');batch([deep]);await finish(deep,103)
+ await click('展开 deep');await click('重新计算文件夹 child 的大小');batch([child,deep,leaf])
+ await finish(child,999,'permission denied',{[deep]:{bytes:104},[leaf]:{bytes:104}})
+ assert(state.directorySizes[child]===101&&state.directorySizes[deep]===104&&state.directorySizes[leaf]===104,'嵌套失败未保留旧值或完整子目录未更新')
+ await click('重新计算文件夹 child 的大小');batch([child,deep,leaf]);await drain([child,deep,leaf],105)
+ state.showHidden=true;await flush()
+ await click('重新计算文件夹 a 的大小');batch([a,child,deep,leaf,closed,hidden])
+ await finish(a,999,'permission denied',Object.fromEntries([child,deep,leaf,closed,hidden].map(path=>[path,{bytes:200}])))
+ assert(state.directorySizes[a]===100&&state.sizeTasks[0].status==='failed','失败覆盖旧结果或没有记录失败')
+ assert(!pending.length&&[child,deep,leaf,closed,hidden].every(path=>state.directorySizes[path]===200),'父目录失败后完整子目录未从同次扫描回填')
+ assert(!state.sizesPending&&state.sizeTasks.filter(task=>task.status==='failed').length===1,'失败阻塞后续目录或导致自动重试')
+ await click('重新计算文件夹 a 的大小');batch([a,child,deep,leaf,closed,hidden])
+ await finish(a,123,'incomplete',{[child]:{error:'permission denied'},[deep]:{error:'permission denied'}})
+ assert(state.directorySizes[child]===200&&state.directorySizes[deep]===200&&state.sizeTasks.filter(task=>task.status==='failed').length===3,'不完整子树覆盖旧值或错误状态丢失')
+ await click('重新计算文件夹 a 的大小');const missing=pending.shift()
+ missing.resolve({bytes:250,files:1,folders:0,directories:{}});await flush()
+ assert(state.sizeTasks.slice(1).every(task=>task.status==='failed')&&state.directorySizes[child]===200&&!state.sizesPending,'缺失子结果误报成功或仍重复扫描')
+ checks.push('任意嵌套层级重算自身与展示的子目录、收起后仅自身、祖先兄弟隔离、嵌套失败保留旧值、隐藏项及部分失败处理')
+
+ await click('收起 child');await click('重新计算文件夹 a 的大小');batch([a,child,closed,hidden])
+ await drain([a,child,closed,hidden],300)
+ await click('展开 child');await click('展开 deep');await flush()
+ await click('收起 a');await click('重新计算文件夹 a 的大小');batch([a]);await finish(a,301)
+ await click('展开 a');await click('重新计算文件夹 a 的大小');batch([a,child,closed,hidden])
+ await click('收起 a');await drain([a,child,closed,hidden],302)
+ await click('展开 a');await click('展开 child');await click('展开 deep')
+ await state.refreshFiles();await flush()
+ await click('重新计算文件夹 a 的大小');batch([a,child,deep,leaf,closed,hidden])
+ await drain([a,child,deep,leaf,closed,hidden],400)
+ await click('计算当前目录全部文件夹大小');batch([a,b,similar]);await finish(a,401);await finish(b,401);await finish(similar,401)
+ checks.push('收起清理子行、重开与刷新后收集当前展示项、点击后收起继续、表头批量保持原范围')
+
+ state.sortField='size';state.sortDirection='desc';await flush()
+ await click('重新计算文件夹 a 的大小');batch([a,child,deep,leaf,closed,hidden])
+ await drain([a,child,deep,leaf,closed,hidden],500)
+ await state.splitPane();await flush()
+ await click('重新计算文件夹 a 的大小',1);batch([a]);await finish(a,501)
+ await click('重新计算文件夹 a 的大小',0);batch([a,child,deep,leaf,closed,hidden])
+ await drain([a,child,deep,leaf,closed,hidden],502)
+ assert(state.panes.every(pane=>pane.directorySizes[leaf]===502),'分屏没有共享更新结果')
+ await click('重新计算文件夹 a 的大小',0);const late=pending.shift(),before=calls.length
+ state.activatePane(state.panes[1]);late.resolve({bytes:999,files:1,folders:0});await flush()
+ assert(cancelled===1&&calls.length===before&&state.directorySizes[a]===502&&!state.sizesPending,'切换分屏未取消后续目录或迟到结果覆盖缓存')
+ await click('重新计算文件夹 a 的大小',0);const navigationLate=pending.shift(),navigationCount=calls.length
+ await state.navigate('/other');navigationLate.resolve({bytes:999,files:1,folders:0});await flush()
+ assert(cancelled===2&&calls.length===navigationCount&&state.directorySizes[a]===502,'导航未取消递归队列或迟到结果覆盖缓存')
+ checks.push('大小排序后的范围不变、分屏按各自展示项收集并共享结果、切换分屏和导航取消后续队列及忽略迟到结果')
+
+ await state.navigate('C:\\');await flush();await click('展开 a')
+ await click('计算文件夹 a 的大小');batch(['C:\\a','C:\\a\\nested'])
+ await drain(['C:\\a','C:\\a\\nested'],600)
+ assert(!state.tasks.length&&!unhandled.length,'只读计算写入持久日志或存在未处理异常：'+unhandled)
+ checks.push('Windows 路径匹配、只读计算无持久日志及未处理异常')
+ window.expandedSizeResult={passed:true,calculations:calls.length,cancelled,checks};document.title='PASS · 展开目录递归重算检查'
+}catch(error){window.expandedSizeResult={passed:false,error:String(error),checks};document.title='FAIL · '+error.message;console.error(error)}
+</script></body></html>

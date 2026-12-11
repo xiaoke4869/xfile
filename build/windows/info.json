@@ -4,7 +4,7 @@
 	},
 	"info": {
 		"0409": {
-			"ProductVersion": "0.0.3",
+			"ProductVersion": "0.0.3-alpha.1",
 			"CompanyName": "XFile",
 			"FileDescription": "本地文件浏览与批量归并",
 			"LegalCopyright": "© 2026, XFile",

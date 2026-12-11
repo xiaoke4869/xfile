@@ -40,8 +40,9 @@ setTransport({async call(object,method,windowName,request){
  }
  if(name==='PreviewTextDirectories')return {id:'text-preview',directory:args[0],items:[{path:args[0]+'/new',relative:'new',line:1,depth:0,existing:false,error:''}],issues:[],create:1,existing:0}
  if(name==='WindowCreateTextDirectories'){fixture.filesVersion++;return {items:[{source:'',target:args[0]+'/new',error:''}]}}
- if(name==='DirectoryText')return args[0]+'\n'+(args[1]?'├── .secret\n':'')+'└── example.txt\n'
+ if(name==='DirectoryPreview')return {text:args[0]+'\n'+(args[1]?'├── .secret\n':'')+'└── example.txt\n',entries:[{name:'empty',relative:'empty',size:'0 B'},{name:'example.txt',relative:'example.txt',size:'2 B'},...(args[1]?[{name:'.private',relative:'.private',size:'1.0 KB'}]:[])],skippedDirectories:[],limited:false}
  if(name==='WindowExportDirectoryText')return '/feature/目录结构.txt'
+ if(name==='WindowExportDirectoryCSV')return '/feature/目录结构.csv'
  if(name==='WindowStart'||name==='WindowStartArchive'||name==='WindowStartCompare'){
   if(fixture.running)throw new Error('请等待当前文件操作结束')
   fixture.task={id:'task-'+(++fixture.nextID),operation:name==='WindowStart'?'':name==='WindowStartArchive'?'archive':'compare_merge',status:'running',phase:'执行前重新核对',total:1,moved:0,bytes:4,doneBytes:0,started:new Date().toISOString(),states:[],items:[],directory:'/logs/task'};fixture.running=true

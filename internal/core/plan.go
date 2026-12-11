@@ -241,32 +241,14 @@ func Scan(ctx context.Context, sources []Source, exclude ...string) (*Snapshot, 
 		return nil, e
 	}
 	// A destination inside a source is never a source, including during final verification.
-	type excludedPath struct {
-		path string
-		key  func(string) string
-	}
-	var excluded []excludedPath
-	for _, path := range exclude {
-		p, err := Canonical(path)
-		if err != nil {
-			return nil, err
-		}
-		key := ProbeNameKey(p)
-		excluded = append(excluded, excludedPath{key(p), key})
-	}
-	isExcluded := func(path string) bool {
-		for _, x := range excluded {
-			if Within(x.path, x.key(path)) {
-				return true
-			}
-		}
-		return false
-	}
+	internal := NewPathExcluder(exclude...)
+	isExcluded := func(path string) bool { return internal.Matches(path) }
 	snap := &Snapshot{Sources: sources, Excluded: []string{}}
 	for _, source := range sources {
 		var find func(string, int) error
 		find = func(path string, depth int) error {
 			if isExcluded(path) {
+				snap.Excluded = append(snap.Excluded, path+"（XFile 内部目录）")
 				return nil
 			}
 			if e := CheckContext(ctx); e != nil {
@@ -282,6 +264,7 @@ func Scan(ctx context.Context, sources []Source, exclude ...string) (*Snapshot, 
 						return e
 					}
 					if isExcluded(p) {
+						snap.Excluded = append(snap.Excluded, p+"（XFile 内部目录）")
 						if d.IsDir() {
 							return filepath.SkipDir
 						}
@@ -326,6 +309,10 @@ func Scan(ctx context.Context, sources []Source, exclude ...string) (*Snapshot, 
 					continue
 				}
 				if d.IsDir() {
+					if isExcluded(p) {
+						snap.Excluded = append(snap.Excluded, p+"（XFile 内部目录）")
+						continue
+					}
 					if e := find(p, depth+1); e != nil {
 						return e
 					}

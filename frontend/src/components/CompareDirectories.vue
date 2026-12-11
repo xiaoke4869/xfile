@@ -9,6 +9,7 @@ import {vScrollbars} from '../scrollbars'
 import type {CompareConfig,ComparePlan,CompareProgress,CompareRow,CompareSide,Task} from '../types'
 import FeatureHeader from './FeatureHeader.vue'
 import DirectoryCard from './DirectoryCard.vue'
+import {useDirectoryValidation} from '../directory-validation'
 import MoveDirectoryPicker from './MoveDirectoryPicker.vue'
 import AppSelect from './AppSelect.vue'
 import VirtualList from './VirtualList.vue'
@@ -16,6 +17,8 @@ import VirtualList from './VirtualList.vue'
 const props=defineProps<{active:boolean;running:boolean}>()
 const emit=defineEmits<{back:[];busy:[value:boolean];task:[value:Task];changed:[]}>()
 const config=reactive<CompareConfig>({left:'',right:'',direction:'left_to_right',conflict:'skip'})
+const directories=useDirectoryValidation(()=>({left:config.left,right:config.right}))
+function commitDirectory(key:string){void directories.commit(key).then(valid=>{if(valid)schedule()})}
 const preview=ref<ComparePlan>(),result=ref<Task>(),progress=ref<CompareProgress>(),error=ref(''),notice=ref(''),loading=ref(false),working=ref(false),cancelling=ref(false)
 const picker=ref<InstanceType<typeof MoveDirectoryPicker>>(),confirm=ref<HTMLDialogElement>()
 const query=ref(''),filter=ref('all')
@@ -30,7 +33,7 @@ const destination=computed(()=>config.direction==='left_to_right'?'右目录':'�
 const rows=computed(()=>(preview.value?.rows||[]).filter(row=>(filter.value==='all'||row.status===filter.value)&&(!query.value||row.relative.toLocaleLowerCase().includes(query.value.toLocaleLowerCase()))))
 const summary=computed(()=>preview.value?.summary)
 const resultItems=computed(()=>(result.value?.items||[]).map((item,index)=>({...item,state:result.value?.states?.[index]?.state})))
-const canExecute=computed(()=>!props.running&&!working.value&&!loading.value&&!result.value&&!error.value&&!!preview.value?.id&&!preview.value.issues.length&&!!summary.value&&(summary.value.copyFiles+summary.value.createDirectories>0))
+const canExecute=computed(()=>directories.valid&&!props.running&&!working.value&&!loading.value&&!result.value&&!error.value&&!!preview.value?.id&&!preview.value.issues.length&&!!summary.value&&(summary.value.copyFiles+summary.value.createDirectories>0))
 function invalidate(){
  clearTimeout(timer);revision++;confirm.value?.close();preview.value=undefined;progress.value=undefined;loading.value=false
  if(issuedRevision!==undefined){const old=issuedRevision;issuedRevision=undefined;void api('CancelComparePreview',old).catch(()=>{})}
@@ -42,6 +45,7 @@ function schedule(){
  loading.value=true
  const id=revision,args={...config}
  timer=setTimeout(async()=>{
+  if(!await directories.validate()||id!==revision){if(id===revision)loading.value=false;return}
   issuedRevision=id
   try{const plan=await api<ComparePlan>('PreviewCompare',args,id);if(id===revision&&!disposed){preview.value=plan}}
   catch(e){if(id===revision&&!disposed)error.value=friendlyError(e)}
@@ -56,8 +60,11 @@ function choose(side:'left'|'right'){if(working.value)return;pickerFor=side;pick
 function cancelPreview(){invalidate();notice.value='对比已取消，可刷新重试。'}
 async function start(){
  if(!canExecute.value||!preview.value)return
+ confirm.value?.close()
+ if(!await directories.validate(true)){invalidate();return}
+ if(!canExecute.value||!preview.value)return
  const id=preview.value.id,version=preview.value.revision
- confirm.value?.close();working.value=true;cancelling.value=false;emit('busy',true);error.value='';notice.value=''
+ working.value=true;cancelling.value=false;emit('busy',true);error.value='';notice.value=''
  try{const task=await api<Task>('StartCompare',id,version);result.value=task;emit('task',task);void refreshTask()}
  catch(e){error.value=friendlyError(e);working.value=false;emit('busy',false);preview.value=undefined}
 }
@@ -103,8 +110,8 @@ defineExpose({open,refresh})
  <FeatureHeader title="双目录对比与合并" :disabled="working" @back="emit('back')"/>
  <div class="merge-workspace compare-workspace">
   <section v-scrollbars class="config-panel"><fieldset :disabled="working">
-   <div class="form-section"><h2>左目录</h2><DirectoryCard :path="config.left" :label="config.left?'更换左目录':'选择左目录'" :disabled="working" @choose="choose('left')"/></div>
-   <div class="form-section"><h2>右目录</h2><DirectoryCard :path="config.right" :label="config.right?'更换右目录':'选择右目录'" :disabled="working" @choose="choose('right')"/></div>
+   <div class="form-section"><h2>左目录</h2><DirectoryCard v-model:path="config.left" input-label="左目录" :error="directories.errors.left" :pending="directories.pending.left" @edit="directories.edit('left')" @commit="commitDirectory('left')" :label="config.left?'更换左目录':'选择左目录'" :disabled="working" @choose="choose('left')"/></div>
+   <div class="form-section directory-group-continuation"><h2>右目录</h2><DirectoryCard v-model:path="config.right" input-label="右目录" :error="directories.errors.right" :pending="directories.pending.right" @edit="directories.edit('right')" @commit="commitDirectory('right')" :label="config.right?'更换右目录':'选择右目录'" :disabled="working" @choose="choose('right')"/></div>
    <div class="form-section"><h2>合并规则</h2><label class="form-label"><span>合并方向</span><AppSelect v-model="config.direction" :options="directions" :disabled="working" aria-label="合并方向"/></label><label class="form-label"><span>同名内容不同</span><AppSelect v-model="config.conflict" :options="conflicts" :disabled="working" aria-label="同名处理"/></label><p class="compare-note">递归比较，包含隐藏项目。来源和目标独有内容保留；相同文件不重复复制。</p><p class="compare-note">不跟随链接。类型、名称冲突或读取失败时先处理问题，再执行整批合并。</p></div>
   </fieldset></section>
   <section class="preview-panel">

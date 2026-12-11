@@ -30,6 +30,12 @@ func (s *FileService) PreviewArchiveWithRevision(ctx context.Context, c core.Arc
 		}
 		s.mu.Unlock()
 	}()
+	if err := s.validateExistingDirectories(c.Source); err != nil {
+		return core.ArchivePlan{}, err
+	}
+	if _, err := s.ValidateTargetDirectory(c.Target); err != nil {
+		return core.ArchivePlan{}, err
+	}
 	return s.PreviewArchive(ctx, c)
 }
 
@@ -84,6 +90,12 @@ func (s *FileService) StartArchive(c core.ArchiveConfig, previewID string) (core
 			s.finishFileOperation()
 		}
 	}()
+	if err := s.validateExistingDirectories(c.Source); err != nil {
+		return core.Task{}, err
+	}
+	if _, err := s.ValidateTargetDirectory(c.Target); err != nil {
+		return core.Task{}, err
+	}
 	p, err := s.PreviewArchive(context.Background(), c)
 	if err != nil {
 		return core.Task{}, err

@@ -14,13 +14,14 @@ export default async function(page){
  await page.setViewportSize({width:1100,height:760})
  await page.goto('http://127.0.0.1:5173/tests/marquee-selection.html')
  await page.waitForFunction(()=>window.marqueeFixture)
+ await page.evaluate(async()=>(await import('/src/theme.ts')).setThemePreference('light'))
  await frame()
  const roots=await page.evaluate(()=>window.marqueeFixture.roots.map(e=>e.path))
  let p0=await point(0),p4=await point(4)
  await begin(p0,{x:p4.x+80,y:p4.y})
  let current=await snapshot()
  const style=await page.locator('.selection-marquee').evaluate(el=>({border:getComputedStyle(el).borderStyle,color:getComputedStyle(el).borderColor,background:getComputedStyle(el).backgroundColor}))
- assert(current.box&&current.checked===4&&style.border==='dashed'&&style.color==='rgb(59, 130, 246)'&&style.background==='rgba(59, 130, 246, 0.12)','选框外观或实时勾选不正确')
+ assert(current.box&&current.checked===4&&style.border==='dashed'&&style.color==='rgb(20, 86, 240)'&&style.background==='rgba(20, 86, 240, 0.1)','选框外观或实时勾选不正确')
  await end();await checkPaths([roots[0],roots[1],roots[2],roots[4]],'正向框选或跳过链接失败')
  assert(!(await snapshot()).box,'松开后选框未消失')
  checks.push('正向框选、样式、跳过链接、松开保留且未误点击')
@@ -85,7 +86,7 @@ export default async function(page){
  assert(await page.evaluate(()=>!window.marqueeFixture.state.centerKind&&!window.marqueeFixture.state.tasks.length),'框选创建了任务中心记录或日志')
  checks.push('列表外松开、窗口失焦取消')
 
- for(const [field,value] of [['search','file-00'],['showHidden',true],['page',1],['busy',true],['browserLoading',true],['view','tasks']]){
+ for(const [field,value] of [['search','file-00'],['showHidden',true],['page',1],['fileBusy',true],['browserLoading',true],['view','tasks']]){
   await clear();await begin(await point(0),{x:p4.x+80,y:p4.y})
   await page.evaluate(([field,value])=>{window.marqueeFixture.state[field]=value},[field,value]);await frame();await end()
   const state=await page.evaluate(()=>({box:!!document.querySelector('.selection-marquee'),count:window.marqueeFixture.state.selected.length}))
@@ -98,7 +99,7 @@ export default async function(page){
  await page.evaluate(()=>window.marqueeFixture.state.navigate('/marquee'));await frame()
  checks.push('过滤、分页、忙碌、视图变化和导航取消')
 
- for(const busy of ['busy','browserLoading']){
+ for(const busy of ['fileBusy','browserLoading']){
   await page.evaluate(field=>{window.marqueeFixture.state[field]=true},busy);await frame()
   await drag(await point(0),{x:p4.x+80,y:p4.y})
   assert(!(await snapshot()).box&&!(await snapshot()).paths.length,busy+' 期间仍能框选')

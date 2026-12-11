@@ -1,4 +1,4 @@
-export const featureKinds=['archive','compare','directories','merge','extract','structure'] as const
+export const featureKinds=['archive','compare','directories','merge','extract','structure','search'] as const
 export type FeatureKind=typeof featureKinds[number]
 const requested=new URLSearchParams(location.search).get('feature')
 export const featureKind:FeatureKind|undefined=featureKinds.find(kind=>kind===requested)

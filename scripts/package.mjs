@@ -7,13 +7,16 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const [version, target = process.platform === 'darwin' ? 'all' : 'windows', ...extra] = process.argv.slice(2)
 
 function main() {
-  if (extra.length || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version ?? '')) {
-    throw new Error('用法：node scripts/package.mjs <版本号，例如 0.0.2> [all|macos|windows]')
+  const parsed = /^(?<base>(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*))(?:-(?<channel>alpha|beta)\.(?<build>[1-9]\d*))?$/.exec(version ?? '')
+  if (extra.length || !parsed) {
+    throw new Error('用法：node scripts/package.mjs <版本号，例如 0.0.3 或 0.0.3-alpha.1> [all|macos|windows]')
   }
+  const { base, channel, build } = parsed.groups
   // CFBundleVersion permits four digits for major and two each for minor/patch.
-  if (version.split('.').some((part, i) => Number(part) > [9999, 99, 99][i])) {
+  if (base.split('.').some((part, i) => Number(part) > [9999, 99, 99][i])) {
     throw new Error('为兼容 macOS，主版本不超过 9999，次版本和修订号不超过 99。')
   }
+  if (Number(build) > 255) throw new Error('为兼容 macOS，alpha/beta 内测序号须为 1–255。')
   if (!['all', 'macos', 'windows'].includes(target)) throw new Error('打包目标须为 all、macos 或 windows。')
   if (target !== 'windows' && process.platform !== 'darwin') throw new Error('macOS DMG 须在 macOS 上打包；当前系统请指定 windows。')
 
@@ -30,14 +33,21 @@ function main() {
     updates.set(path, next)
   }
   const quotedVersion = (_match, before, after) => `${before}${version}${after}`
-  update('build/config.yml', /^(  version:\s*")[^"]+(".*)$/gm, quotedVersion, 1)
+  const numericVersion = (_match, before, after) => `${before}${base}${after}`
+  update('build/config.yml', /^(  version:\s*")[^"]+(".*)$/gm, numericVersion, 1)
   for (const path of ['build/darwin/Info.plist', 'build/darwin/Info.dev.plist']) {
-    update(path, /(<key>CFBundle(?:ShortVersionString|Version)<\/key>\s*<string>)[^<]+(<\/string>)/g, quotedVersion, 2)
+    update(path, /(<key>CFBundleShortVersionString<\/key>\s*<string>)[^<]+(<\/string>)/g, numericVersion, 1)
+    update(path, /(<key>CFBundleVersion<\/key>\s*<string>)[^<]+(<\/string>)/g,
+      (_match, before, after) => `${before}${base}${channel ? channel[0] + build : ''}${after}`, 1)
+    update(path, /(<key>CFBundleGetInfoString<\/key>\s*<string>)[^<]+(<\/string>)/g,
+      (_match, before, after) => `${before}本地文件浏览与批量归并 — ${version}${after}`, 1)
   }
-  update('build/windows/info.json', /("(?:file_version|ProductVersion)"\s*:\s*")[^"]+(")/g, quotedVersion, 2)
+  update('build/windows/info.json', /("file_version"\s*:\s*")[^"]+(")/g, numericVersion, 1)
+  update('build/windows/info.json', /("ProductVersion"\s*:\s*")[^"]+(")/g, quotedVersion, 1)
   update('build/windows/nsis/wails_tools.nsh', /(!define INFO_PRODUCTVERSION ")[^"]+(")/g, quotedVersion, 1)
+  update('build/windows/nsis/project.nsi', /(!define INFO_NUMERICVERSION ")[^"]+(")/g, numericVersion, 1)
   for (const path of ['build/windows/msix/app_manifest.xml', 'build/windows/msix/template.xml']) {
-    update(path, /(\bVersion=")[^"]+(")/g, (_match, before, after) => `${before}${version}.0${after}`, 1)
+    update(path, /(\bVersion=")[^"]+(")/g, (_match, before, after) => `${before}${base}.0${after}`, 1)
   }
   update('frontend/package.json', /("version"\s*:\s*")[^"]+(")/g, quotedVersion, 1)
   const lockPath = 'frontend/package-lock.json'

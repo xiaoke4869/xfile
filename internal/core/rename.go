@@ -166,7 +166,7 @@ func RenameEntries(paths []string, c RenameConfig) (OperationResult, error) {
 	}
 	// Rename children before their parents, without changing numbering order.
 	sort.SliceStable(order, func(i, j int) bool { return len(p.Items[order[i]].Source) > len(p.Items[order[j]].Source) })
-	for _, i := range order {
+	for step, i := range order {
 		item := &result.Items[i]
 		if item.Source == item.Target {
 			continue
@@ -183,6 +183,8 @@ func RenameEntries(paths []string, c RenameConfig) (OperationResult, error) {
 			item.Error = err.Error()
 			continue
 		}
+		item.Changed = true
+		item.Order = step + 1
 		for j := range result.Items {
 			child := &result.Items[j]
 			if j != i && Within(item.Source, child.Target) {

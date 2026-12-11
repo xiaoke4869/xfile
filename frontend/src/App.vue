@@ -6,6 +6,10 @@ import { computed,nextTick,onMounted,onUnmounted,reactive,ref,shallowRef,watch }
 import { Folder,FolderOpened,Document,ArrowLeft,ArrowRight,ArrowUp,ArrowDown,Refresh,Search,Plus,Close,Operation,Clock,Check,Warning,Download,House,Monitor,Files,Loading,Setting,Delete,CopyDocument,Switch } from '@element-plus/icons-vue'
 import { Call,Clipboard,Events } from '@wailsio/runtime'
 import FilePane from './components/FilePane.vue'
+import DiskOverview from './components/DiskOverview.vue'
+import DiskInformation from './components/DiskInformation.vue'
+const diskInformation=ref<InstanceType<typeof DiskInformation>>()
+import type {DiskLocation,DiskDetails,DiskState} from './local-disks'
 import { createBrowserPane,paneEntries,type BrowserPane } from './browser-pane'
 import AppToast from './components/AppToast.vue'
 import FileIcon from './components/FileIcon.vue'
@@ -18,24 +22,66 @@ import RecentDirectories from './components/RecentDirectories.vue'
 import TaskCenter from './components/TaskCenter.vue'
 import FileStation from './components/FileStation.vue'
 import TaskDetails from './components/TaskDetails.vue'
+import TasksView from './components/TasksView.vue'
+import './task-history.css'
 import { api,native } from './api'
 import { useWindowState } from './window-state'
 import type { FeatureKind } from './feature-window'
 import { useFileDrag } from './file-drag'
+import { createGroupFolderMotion } from './group-folder-motion'
+import './group-folder-motion.css'
 import { base,parent,size,statuses,taskName,taskStatus,extractionTarget,pathKey,pathBreadcrumbs,entryType,type SortField } from './format'
-import type { Config,Entry,Plan,Task,TreeNode,Group,Move,SizeTask,SidebarFavorite,SidebarState,FavoriteEntriesResult } from './types'
+import type { Config,Entry,Plan,Task,TreeNode,Group,Move,SizeTask,SidebarFavorite,SidebarState,FavoriteEntriesResult,SearchIndexTask } from './types'
 
 const view=ref<'files'|'tasks'>('files'),home=ref(''),locations=ref<{name:string;path:string}[]>([])
+const isWindows=ref(false),isMac=ref(false),localDisks=ref<DiskLocation[]>([]),localDisksLoading=ref(false),localDisksError=ref('')
+const canShowComputer=computed(()=>isWindows.value||isMac.value)
+const diskDetails=ref<Record<string,DiskState>>({})
+const ejectingDisk=ref('')
+let diskRevision=0
+async function loadLocalDisks(withDetails=false){
+ if(!native||!canShowComputer.value||!withDetails&&localDisksLoading.value)return
+ const revision=++diskRevision
+ localDisksLoading.value=true;localDisksError.value=''
+ try{
+  const disks=await api<DiskLocation[]>('LocalDisks')
+  if(revision!==diskRevision)return
+  localDisks.value=disks
+  if(withDetails){
+   diskDetails.value=Object.fromEntries(disks.map(disk=>[disk.path,{status:'loading'}]))
+   let next=0
+   async function worker(){
+    while(revision===diskRevision&&next<disks.length){
+     const disk=disks[next++]!;let timer:ReturnType<typeof setTimeout>|undefined
+     try{
+      const data=await Promise.race([api<DiskDetails>('LocalDisk',disk.path),new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error('读取容量超时')),8000)})])
+      if(revision===diskRevision)diskDetails.value[disk.path]={status:'ready',data}
+     }catch{if(revision===diskRevision)diskDetails.value[disk.path]={status:'error'}}
+     finally{clearTimeout(timer)}
+    }
+   }
+   void Promise.all(Array.from({length:Math.min(4,disks.length)},worker))
+  }
+ }
+ catch(error){if(revision===diskRevision)localDisksError.value='无法读取本地磁盘：'+friendlyError(error)}
+ finally{if(revision===diskRevision)localDisksLoading.value=false}
+}
+onUnmounted(()=>{diskRevision++})
 
 let nextPaneId=1
-const panes=ref([createBrowserPane(nextPaneId)]),activePaneId=ref(nextPaneId)
+const cachedDirectorySizes=reactive<Record<string,number>>({}),recentSizePaths=new Set<string>()
+const panes=ref([createBrowserPane(nextPaneId,'',cachedDirectorySizes)]),activePaneId=ref(nextPaneId)
 const activePane=computed(()=>panes.value.find(pane=>pane.id===activePaneId.value)||panes.value[0]!)
+const atComputer=computed(()=>activePane.value.location==='computer')
 function paneField<K extends keyof BrowserPane>(key:K){return computed({get:()=>activePane.value[key],set:(value:BrowserPane[K])=>{activePane.value[key]=value}})}
 const path=paneField('path'),entries=paneField('entries'),selected=paneField('selected'),search=paneField('search'),showHidden=paneField('showHidden'),browserLoading=paneField('browserLoading')
 const expandedDirectories=paneField('expandedDirectories'),history=paneField('history'),historyIndex=paneField('historyIndex'),page=paneField('page')
 const browserVersion=paneField('browserVersion'),sortField=paneField('sortField'),sortDirection=paneField('sortDirection'),navigationError=paneField('navigationError')
 const directorySizes=paneField('directorySizes'),sizeLoading=paneField('sizeLoading'),revealFolder=paneField('revealFolder')
 const paneScrolls=new Map<number,HTMLElement>(),selectionScroll=shallowRef<HTMLElement>()
+const groupFolderMotion=createGroupFolderMotion()
+watch(()=>[view.value,activePaneId.value,...panes.value.flatMap(pane=>[pane.id,pane.path,pane.location,pane.page,pane.search,pane.showHidden,pane.sortField,pane.sortDirection])],groupFolderMotion.cancel,{flush:'sync'})
+watch(()=>panes.value.map(pane=>pane.browserVersion),groupFolderMotion.cancelPlayback,{flush:'sync'})
 const paneMinWidth=480,paneWidths=ref<Record<number,number>>({}),resizingPane=ref(false)
 let paneDrag:{pointerId:number;element:HTMLElement;startX:number;left:number;right:number;leftWidth:number;rightWidth:number}|undefined
 function panePair(element:HTMLElement){
@@ -79,18 +125,19 @@ function registerPaneScroll(pane:BrowserPane,element:HTMLElement|undefined){
 }
 function activatePane(pane:BrowserPane){
  if(activePaneId.value===pane.id||!panes.value.includes(pane))return
- cancelFileDrag();resetDirectorySizes(activePane.value,false);activeMenu.value=''
+ cancelFileDrag();resetDirectorySizes(activePane.value);activeMenu.value=''
  activePaneId.value=pane.id;selectionScroll.value=paneScrolls.get(pane.id)
 }
 async function splitPane(){
  if(panes.value.length>=5)return
  cancelFileDrag();finishPaneResize();paneWidths.value={}
- const pane=reactive(createBrowserPane(++nextPaneId,panes.value[0]!.path))
+ const source=panes.value[0]!,pane=reactive(createBrowserPane(++nextPaneId,source.path,cachedDirectorySizes))
  panes.value.push(pane);activatePane(pane)
- if(pane.path)await navigate(pane.path,false,false,pane)
+ if(source.location==='computer')await navigate(null,true,false,pane)
+ else if(pane.path)await navigate(pane.path,false,false,pane)
  await nextTick()
  if(activePaneId.value===pane.id){
-  const panel=paneScrolls.get(pane.id)?.closest<HTMLElement>('.file-panel')
+  const panel=document.querySelector<HTMLElement>(`.file-panel[data-pane-id="${pane.id}"]`)
   panel?.scrollIntoView({block:'nearest',inline:'nearest'});panel?.focus({preventScroll:true})
  }
 }
@@ -101,7 +148,7 @@ function closePane(pane:BrowserPane){
  if(activePaneId.value===pane.id)activatePane(next)
  panes.value=panes.value.filter(other=>other.id!==pane.id)
  paneScrolls.delete(pane.id)
- nextTick(()=>paneScrolls.get(activePaneId.value)?.closest<HTMLElement>('.file-panel')?.focus({preventScroll:true}))
+ nextTick(()=>document.querySelector<HTMLElement>(`.file-panel[data-pane-id="${activePaneId.value}"]`)?.focus({preventScroll:true}))
 }
 
 const favorites=ref<SidebarFavorite[]>([]),favoritePicker=ref<InstanceType<typeof MoveDirectoryPicker>>()
@@ -225,7 +272,7 @@ function pruneExpandedDirectories(directory:string,listing:Entry[],pane=activePa
   if(key.startsWith(prefix)&&!directories.has(prefix+key.slice(prefix.length).split('/')[0]))delete pane.expandedDirectories[expanded]
  }
 }
-const task=ref<Task|null>(null),tasks=ref<Task[]>([])
+const task=ref<Task|null>(null),tasks=ref<Task[]>([]),taskVisibleCount=ref(0)
 const inspectedMerge=ref<Task|null>(null)
 const mergeResultDialog=ref<HTMLDialogElement>()
 const centerKind=ref<'sizes'|'operation'|null>(null),centerOperation=ref<Task|null>(null),centerRevision=ref(0)
@@ -233,7 +280,7 @@ const toast=ref<InstanceType<typeof AppToast>>()
 function showToast(message:string,type:'success'|'error'='success'){toast.value?.show(message,type)}
 const sizeTasks=ref<SizeTask[]>([])
 const sizeRequests=new Map<string,ReturnType<typeof Call.ByName>>()
-const sizeRecords=new Map<string,SizeTask>(),sizeQueue:SizeTask[]=[]
+const sizeQueue:SizeTask[][]=[]
 const sizeDirectories=computed(()=>entries.value.filter(entry=>entry.dir&&!entry.link))
 const sizesPending=computed(()=>sizeTasks.value.some(t=>t.status==='running'||t.status==='queued'))
 const batchSizeLoading=ref(false)
@@ -243,11 +290,11 @@ let sizeWorkerRevision=-1
 function beginCenterTask(kind:'sizes'|'operation'){
  centerKind.value=kind;centerOperation.value=null;sizeTasks.value=[];centerRevision.value++
 }
-function resetDirectorySizes(pane=activePane.value,clear=true){
- if(clear)pane.directorySizes={}
+// Cancel transient tasks while keeping the shared session cache.
+function resetDirectorySizes(pane=activePane.value){
  pane.sizeLoading={}
  if(pane.id!==activePaneId.value)return
- sizeRevision.value++;sizeRequests.forEach(request=>{void request.cancel()});sizeRequests.clear();sizeQueue.length=0;sizeRecords.clear()
+ sizeRevision.value++;sizeRequests.forEach(request=>{void request.cancel()});sizeRequests.clear();sizeQueue.length=0
  sizeTasks.value=[];batchSizeLoading.value=false
  if(centerKind.value==='sizes'){centerKind.value=null;centerRevision.value++}
 }
@@ -255,63 +302,71 @@ async function runSizeQueue(current:number){
  if(sizeWorkerRevision===current)return
  sizeWorkerRevision=current
  while(current===sizeRevision.value&&sizeQueue.length){
-  const job=sizeQueue.shift()!;job.status='running'
+  const jobs=sizeQueue.shift()!,job=jobs[0]!
+  jobs.forEach(item=>{item.status='running'})
   let off:(()=>void)|undefined
   try{
    const eventName=`directory-count:${crypto.randomUUID()}`
    off=Events.On(eventName,event=>{if(current===sizeRevision.value)Object.assign(job,event.data)})
-   const request=Call.ByName('main.FileService.MeasureDirectory',job.path,eventName)
+   const request=jobs.length>1
+    ?Call.ByName('main.FileService.MeasureDirectoryTree',job.path,eventName,jobs.slice(1).map(item=>item.path))
+    :Call.ByName('main.FileService.MeasureDirectory',job.path,eventName)
    sizeRequests.set(job.path,request)
-   const result=await request as {bytes:number;files:number;folders:number;error?:string}
+   type Measurement={bytes:number;files:number;folders:number;error?:string}
+   const result=await request as Measurement&{directories?:Record<string,Measurement>}
    if(current!==sizeRevision.value)return
-   Object.assign(job,result)
-   if(result.error){job.status='failed';job.error=result.error}
-   else{
-    directorySizes.value[job.path]=result.bytes
-    // Let expanded rows enqueue the next level before this batch can finish.
-    await nextTick()
-    if(current!==sizeRevision.value)return
-    job.status='succeeded'
+   for(const item of jobs){
+    const measured=item===job?result:result.directories?.[item.path]
+    if(!measured){item.status='failed';item.error='目录未完成统计';continue}
+    item.bytes=measured.bytes;item.files=measured.files;item.folders=measured.folders
+    if(measured.error){item.status='failed';item.error=measured.error}
+    else{
+     cachedDirectorySizes[item.path]=measured.bytes
+     recentSizePaths.delete(item.path);recentSizePaths.add(item.path)
+     if(recentSizePaths.size>100){
+      const oldest=recentSizePaths.values().next().value!
+      recentSizePaths.delete(oldest);delete cachedDirectorySizes[oldest]
+     }
+     item.status='succeeded'
+    }
    }
   }catch(e){
-   if(current===sizeRevision.value){job.status='failed';job.error=friendlyError(e,'folder')}
+   if(current===sizeRevision.value)for(const item of jobs){item.status='failed';item.error=friendlyError(e,'folder')}
   }finally{
    off?.()
-   if(current===sizeRevision.value){sizeRequests.delete(job.path);delete sizeLoading.value[job.path]}
+   if(current===sizeRevision.value){sizeRequests.delete(job.path);jobs.forEach(item=>{delete sizeLoading.value[item.path]})}
   }
  }
  if(sizeWorkerRevision===current)sizeWorkerRevision=-1
 }
-function queueDirectorySizes(targets:string[],retry=false){
- const eligible=[...new Set(targets)].filter(target=>{
-  const previous=sizeRecords.get(target)
-  return directorySizes.value[target]===undefined&&(!previous||previous.status==='failed'&&retry)
- })
+function queueDirectorySizes(targets:string[],combine=false){
+ const eligible=[...new Set(targets)].filter(target=>!sizeLoading.value[target])
  if(!eligible.length)return
  if(!sizesPending.value)beginCenterTask('sizes')
+ const jobs:SizeTask[]=[]
  for(const target of eligible){
   const job=reactive<SizeTask>({path:target,status:'queued',bytes:0,files:0,folders:0,error:''})
-  sizeRecords.set(target,job);sizeTasks.value.push(job)
-  sizeLoading.value[target]=true;sizeQueue.push(job)
+  sizeTasks.value.push(job)
+  sizeLoading.value[target]=true;jobs.push(job)
  }
+ if(combine&&eligible[0]===targets[0])sizeQueue.push(jobs)
+ else sizeQueue.push(...jobs.map(job=>[job]))
  void runSizeQueue(sizeRevision.value)
 }
-function calculateDirectorySize(target:string){
+function calculateDirectorySize(target:string,descendants:string[]=[]){
  if(running.value||browserLoading.value)return
  if(!native){showToast('请在桌面客户端中计算文件夹大小','error');return}
- queueDirectorySizes([target],true)
+ queueDirectorySizes([target,...descendants],true)
 }
 function calculateAllDirectorySizes(){
  if(batchSizeLoading.value||running.value||browserLoading.value)return
  if(!native){showToast('请在桌面客户端中计算文件夹大小','error');return}
- batchSizeLoading.value=true;queueDirectorySizes(sizeDirectories.value.map(entry=>entry.path),true)
+ batchSizeLoading.value=true;queueDirectorySizes(sizeDirectories.value.map(entry=>entry.path))
  if(!sizesPending.value)batchSizeLoading.value=false
-}
-function calculateExpandedSizes(parent:string,children:Entry[]){
- if(directorySizes.value[parent]!==undefined&&!running.value&&!browserLoading.value)queueDirectorySizes(children.filter(e=>e.dir&&!e.link).map(e=>e.path))
 }
 const fileActions=ref<InstanceType<typeof FileActions>>(),fileBusy=ref(false)
 async function openFeature(kind:FeatureKind,directory=path.value){
+ if(atComputer.value)return
  activeMenu.value=''
  try{await api('OpenFeature',kind,{directory,otherDirectory:panes.value.find(p=>p.id!==activePaneId.value)?.path||'',sources:selected.value.length?selected.value.map(entry=>({path:entry.path,depth:0})):[{path:directory,depth:0}]})}
  catch(e){showToast(friendlyError(e),'error')}
@@ -354,7 +409,8 @@ const {state:windowState}=useWindowState((next,previous)=>{
   if(!next.running){centerOperation.value=null;centerKind.value=null;centerRevision.value++}
  }
 })
-const running=computed(()=>fileBusy.value||creatingFolder.value||windowState.value?.running===true||task.value?.status==='running'||liveOperation.value?.status==='running')
+const rollbackBusy=ref(false)
+const running=computed(()=>rollbackBusy.value||!!ejectingDisk.value||fileBusy.value||creatingFolder.value||windowState.value?.running===true||task.value?.status==='running'||liveOperation.value?.status==='running')
 const sortOptions:ReadonlyArray<{value:SortField;label:string}>=[{value:'name',label:'名称'},{value:'size',label:'大小'},{value:'type',label:'类型'},{value:'modified',label:'修改日期'}]
 const activeMenu=ref(''),toolbarMenus=ref<HTMLElement>()
 const folderDialog=ref<HTMLDialogElement>(),folderInput=ref<HTMLInputElement>(),folderName=ref(''),folderError=ref(''),creatingFolder=ref(false)
@@ -377,8 +433,21 @@ async function jumpDirectory(){
  }catch(e){navigationError.value=friendlyError(e,'folder')}finally{jumping.value=false}
 }
 async function openSearch(){
+ if(atComputer.value)return
  activeMenu.value='';searchDialog.value?.showModal()
  await nextTick();searchInput.value?.focus();searchInput.value?.select()
+}
+type SearchLocation={directory:string;select:string}
+let searchNavigationReady=false,pendingSearchNavigation=false
+async function navigateSearchResult(location?:SearchLocation|null){
+ if(!searchNavigationReady&&!location){pendingSearchNavigation=true;return}
+ try{
+  const target=location||await api<SearchLocation|null>('TakeSearchLocation')
+  if(!target)return
+  const pane=activePane.value;view.value='files'
+  if(!await navigate(target.directory,true,false,pane))return
+  if(target.select){const entry=pane.entries.find(item=>pathKey(item.path)===pathKey(target.select));if(!entry){showToast('文件已变化，已进入所在目录。','error');return};if(entry.name.startsWith('.')&&!pane.showHidden){pane.showHidden=true;await nextTick()};pane.selected=[entry];const index=paneEntries(pane).findIndex(item=>item.path===entry.path);pane.page=Math.max(0,Math.floor(index/200));pane.revealFolder=entry.path}
+ }catch(error){showToast('无法定位搜索结果：'+friendlyError(error),'error')}
 }
 const statusPath=computed(()=>selected.value.length===1?selected.value[0].path:path.value)
 const breadcrumbs=computed(()=>pathBreadcrumbs(statusPath.value)),pathBar=ref<HTMLElement>()
@@ -405,38 +474,96 @@ async function copyPath(target=statusPath.value){
  try{if(native)await Clipboard.SetText(target);else await navigator.clipboard.writeText(target);showToast('已复制路径')}catch(e){recordSystemLog('error','Clipboard.SetText',e);showToast('复制路径失败：'+friendlyError(e),'error')}
 }
 async function newFolder(){
+ if(!path.value||atComputer.value)return
  activeMenu.value='';folderName.value='新建文件夹';folderError.value='';folderDialog.value?.showModal()
  await nextTick();folderInput.value?.select()
 }
 async function createFolder(){
- if(creatingFolder.value||running.value)return
+ if(creatingFolder.value||running.value||!path.value||atComputer.value)return
  creatingFolder.value=true;folderError.value=''
  try{await api<string>('CreateFolder',path.value,folderName.value);folderDialog.value?.close();await refreshFiles();showToast('文件夹已创建')}catch(e){folderError.value=friendlyError(e)}finally{creatingFolder.value=false}
 }
 async function showInfo(){
+ if(atComputer.value)return
  activeMenu.value=''
  try{infoEntries.value=selected.value.length?[...selected.value]:[await api<Entry>('EntryInfo',path.value)];infoDialog.value?.showModal()}catch(e){showToast(friendlyError(e),'error')}
 }
-const currentName=computed(()=>base(path.value)||'文件')
+function directoryName(to:string){return (isMac.value?localDisks.value.find(disk=>pathKey(disk.path)===pathKey(to))?.name:'')||base(to)||'文件'}
+const currentName=computed(()=>atComputer.value?'此电脑':directoryName(path.value))
 const visible=computed(()=>paneEntries(activePane.value))
-async function navigate(to:string,record=true,remember=record,pane=activePane.value,preserve=false){
+function recordLocation(pane:BrowserPane,to:string|null){
+ pane.history=pane.history.slice(0,pane.historyIndex+1);pane.history.push(to);pane.historyIndex=pane.history.length-1
+}
+function rememberDirectorySort(pane:BrowserPane){
+ if(pane.location==='directory'&&pane.path)pane.directorySorts.set(pathKey(pane.path),{field:pane.sortField,direction:pane.sortDirection})
+}
+function showComputer(record=true,pane=activePane.value,afterEject=false){
+ if(!canShowComputer.value||running.value&&!afterEject||!panes.value.includes(pane))return false
+ cancelFileDrag();resetDirectorySizes(pane);activeMenu.value=''
+ taskCenter.value?.close();fileStation.value?.close();recentDirectories.value?.close();fileActions.value?.close()
+ const changed=pane.location!=='computer'
+ rememberDirectorySort(pane)
+ pane.navRevision++;pane.location='computer';pane.path='';pane.entries=[];pane.selected=[];pane.search='';pane.page=0
+ pane.expandedDirectories={};pane.browserVersion++;pane.browserLoading=false;pane.refreshPending=false;pane.navigationError='';pane.revealFolder=''
+ if(record&&changed)recordLocation(pane,null)
+ view.value='files';if(!afterEject)void loadLocalDisks(true)
+ return true
+}
+async function ejectDiskImage(disk:DiskLocation){
+ if(!isMac.value||!disk.diskImage||running.value)return
+ ejectingDisk.value=disk.path
+ try{
+  const removed=await api<string[]>('EjectDiskImage',disk.path)
+  const inside=(path:string)=>removed.some(root=>path===root||path.startsWith(root+'/'))
+  for(const pane of panes.value){
+   if(pane.location==='directory'&&inside(pane.path))showComputer(true,pane,true)
+  }
+  // Invalidate capacity/enumeration responses captured before the device was removed.
+  diskRevision++
+  localDisks.value=localDisks.value.filter(item=>!removed.includes(item.path))
+  await loadLocalDisks(true)
+  showToast(`已推出 ${disk.name}`)
+ }catch(error){showToast('推出失败：'+friendlyError(error),'error')}
+ finally{ejectingDisk.value=''}
+}
+function showFiles(){
+ view.value='files'
+ if(atComputer.value){const previous=activePane.value.history.slice(0,historyIndex.value+1).reverse().find(item=>item!==null);void navigate(previous||home.value)}
+}
+function isDiskRoot(to:string){
+ return canShowComputer.value&&(isWindows.value?/^[a-z]:[\\/]$/i.test(to):to==='/'||localDisks.value.some(disk=>pathKey(disk.path)===pathKey(to)))
+}
+function canGoUp(to:string){return !!to&&(isDiskRoot(to)||parent(to)!==to)}
+function navigateUp(pane=activePane.value){
+ if(!pane.path||pane.location==='computer')return
+ if(isDiskRoot(pane.path))void navigate(null,true,false,pane)
+ else if(parent(pane.path)!==pane.path)void navigate(parent(pane.path),true,true,pane)
+}
+async function navigate(to:string|null,record=true,remember=record,pane=activePane.value,preserve=false){
  if(!panes.value.includes(pane))return false
+ if(to===null)return showComputer(record,pane)
+ if(!to)return false
  activeMenu.value=''
  const same=pathKey(to)===pathKey(pane.path)
+ if(!preserve)groupFolderMotion.cancel()
  if(!same&&pane.id===activePaneId.value)taskCenter.value?.close()
  cancelFileDrag();resetDirectorySizes(pane)
  const id=++pane.navRevision;pane.browserLoading=true;pane.navigationError=''
  try{
   const data=await api<Entry[]>('List',to)
   if(id!==pane.navRevision||!panes.value.includes(pane))return false
-  if(!same){pane.sortField='name';pane.sortDirection='asc';pane.expandedDirectories={}}
-  pruneExpandedDirectories(to,data,pane);pane.entries=data;pane.browserVersion++;pane.path=to;pane.revealFolder=''
+  if(!same){
+   rememberDirectorySort(pane)
+   const sort=pane.directorySorts.get(pathKey(to))
+   pane.sortField=sort?.field||'name';pane.sortDirection=sort?.direction||'asc';pane.expandedDirectories={}
+  }
+  pruneExpandedDirectories(to,data,pane);pane.entries=data;pane.browserVersion++;pane.location='directory';pane.path=to;pane.revealFolder=''
   if(!preserve||!same){pane.selected=[];pane.page=0;pane.search=''}
   else{
    pane.selected=pane.selected.filter(entry=>data.some(current=>current.path===entry.path))
    pane.page=Math.min(pane.page,Math.max(0,Math.ceil(paneEntries(pane).length/200)-1))
   }
-  if(record){pane.history=pane.history.slice(0,pane.historyIndex+1);pane.history.push(to);pane.historyIndex=pane.history.length-1}
+  if(record)recordLocation(pane,to)
   if(remember)recentDirectories.value?.record(to)
   return true
  }catch(e){if(id===pane.navRevision&&panes.value.includes(pane)){pane.navigationError=friendlyError(e,'folder');if(!jumping.value)showToast(pane.navigationError,'error')};return false}
@@ -488,20 +615,28 @@ async function openFavorite(favorite:SidebarFavorite){
   else await fileActions.value?.openEntry(entry)
  }catch(e){showToast('无法打开收藏：'+friendlyError(e),'error')}finally{favoriteBusy.value=false}
 }
-function goHistory(n:number){const next=historyIndex.value+n;if(next>=0&&next<history.value.length){historyIndex.value=next;navigate(history.value[next],false,true)}}
+async function goHistory(n:number,pane=activePane.value){
+ const next=pane.historyIndex+n
+ if(next<0||next>=pane.history.length||pane.browserLoading)return
+ if(await navigate(pane.history[next]!,false,true,pane))pane.historyIndex=next
+}
 function fileContext(event:MouseEvent,entry?:Entry){
- if(running.value)return
- if(entry){if(entry.link)return;if(!selected.value.some(e=>e.path===entry.path))selected.value=[entry]}else selected.value=[]
- fileActions.value?.open(event,!entry)
+ if(running.value||atComputer.value)return
+ if(entry?.link)return
+ if(!entry)selected.value=[]
+ const target=entry&&!selected.value.some(e=>e.path===entry.path)?[entry]:undefined
+ fileActions.value?.open(event,!entry,target)
 }
 async function refreshPane(pane:BrowserPane){
  if(!panes.value.includes(pane))return
+ if(pane.location==='computer'){await loadLocalDisks(true);return}
  if(pane.browserLoading){pane.refreshPending=true;return}
  if(pane.path)await navigate(pane.path,false,false,pane,true)
 }
 async function refreshCurrentFiles(){await refreshPane(activePane.value);await loadTasks()}
 async function refreshFiles(){await Promise.all(panes.value.map(refreshPane));await loadTasks()}
-async function groupedFiles(_directory:string,folder:string){
+async function groupedFiles(_directory:string,folder:string,successful?:string[]){
+ if(!folder||!successful?.length)groupFolderMotion.cancel()
  if(view.value!=='files'){await loadTasks();return}
  const origins=panes.value.map(pane=>({pane,path:pane.path,revision:pane.navRevision}))
  await refreshFiles()
@@ -521,6 +656,8 @@ async function groupedFiles(_directory:string,folder:string){
   if(!panes.value.includes(pane)||pane.path!==origin.path||pane.navRevision!==origin.revision+1)continue
   pane.page=Math.floor(index/200);pane.selected=[entry];pane.revealFolder=folder
  }
+ await nextTick()
+ if(view.value==='files'&&successful?.length)groupFolderMotion.play(folder,successful)
 }
 function beginMerge(mode:'merge'|'extract'='merge'){
  if(!toolsDisabled.value)void openFeature(mode)
@@ -568,7 +705,7 @@ async function prepareRecovery(id:string){
  mergeResultDialog.value?.close();taskCenter.value?.close()
  try{await api('OpenRecovery',id)}catch(e){showToast(friendlyError(e),'error')}
 }
-const {preview:dragPreview,start:startFileDrag,registerRow:registerDragRow,cancelDrag:cancelFileDrag,startEntries:startStationDrag}=useFileDrag(selected,computed(()=>running.value||browserLoading.value||view.value!=='files'),selectionScroll,(sources,target)=>fileActions.value?.dropEntries(sources,target),extraDropTarget,()=>[...paneScrolls.values()].filter(element=>!panes.value.find(pane=>pane.id===Number(element.closest<HTMLElement>('[data-pane-id]')?.dataset.paneId))?.browserLoading),{hit:(x,y)=>fileStation.value?.hit(x,y)??false,collect:collectStation},{hit:element=>canCollectFavorite.value&&!!element.closest('#sidebar-favorites'),collect:sources=>{void collectFavorites(sources.map(entry=>entry.path))}})
+const {preview:dragPreview,start:startFileDrag,registerRow:registerDragRow,cancelDrag:cancelFileDrag,startEntries:startStationDrag}=useFileDrag(selected,computed(()=>running.value||browserLoading.value||view.value!=='files'||atComputer.value),selectionScroll,(sources,target)=>fileActions.value?.dropEntries(sources,target),extraDropTarget,()=>[...paneScrolls.values()].filter(element=>!panes.value.find(pane=>pane.id===Number(element.closest<HTMLElement>('[data-pane-id]')?.dataset.paneId))?.browserLoading),{hit:(x,y)=>fileStation.value?.hit(x,y)??false,collect:collectStation},{hit:element=>canCollectFavorite.value&&!!element.closest('#sidebar-favorites'),collect:sources=>{void collectFavorites(sources.map(entry=>entry.path))}})
 function extraDropTarget(element:Element,insideList:boolean){
  const pane=panes.value.find(pane=>pane.id===Number(element.closest<HTMLElement>('[data-pane-id]')?.dataset.paneId))
  const blank=insideList&&pane&&!pane.browserLoading&&!element.closest('.file-entry-target,button,input,select,textarea,a,thead')
@@ -578,7 +715,21 @@ function extraDropTarget(element:Element,insideList:boolean){
 }
 watch(()=>panes.value.map(pane=>[pane.id,pane.page,pane.search,pane.showHidden,pane.browserVersion,pane.sortField,pane.sortDirection]),cancelFileDrag,{flush:'sync'})
 watch(view,()=>{cancelFileDrag();finishPaneResize()},{flush:'sync'})
-let offOperation:(()=>void)|undefined,offFavoriteDrop:(()=>void)|undefined,offClose:(()=>void)|undefined
+const searchIndexTask=shallowRef<SearchIndexTask>({roots:[],history:[],error:''}),searchIndexError=ref('')
+let searchTaskLoading=false,searchTaskPending=false,searchTaskDisposed=false
+async function loadSearchIndexTask(){
+ if(searchTaskDisposed)return
+ if(searchTaskLoading){searchTaskPending=true;return}
+ searchTaskLoading=true
+ try{
+  do{
+   searchTaskPending=false
+   try{const state=await api<SearchIndexTask>('SearchIndexTask');if(!searchTaskDisposed){searchIndexTask.value=state;searchIndexError.value=''}}
+   catch(error){if(!searchTaskDisposed)searchIndexError.value='无法读取文件变动记录：'+friendlyError(error)}
+  }while(searchTaskPending&&!searchTaskDisposed)
+ }finally{searchTaskLoading=false}
+}
+let offOperation:(()=>void)|undefined,offFavoriteDrop:(()=>void)|undefined,offClose:(()=>void)|undefined,offSearchLocate:(()=>void)|undefined,offSearchState:(()=>void)|undefined
 onMounted(async()=>{
  window.addEventListener('pointerdown',dismissMenu)
  window.addEventListener('resize',fitSidebar)
@@ -586,52 +737,64 @@ onMounted(async()=>{
  window.addEventListener('blur',finishSidebarResize)
  fitSidebar();await loadSidebar()
  if(!native)return
+ offSearchState=Events.On('xfile:search-state',()=>void loadSearchIndexTask())
+ void loadSearchIndexTask()
+ offSearchLocate=Events.On('xfile:search-locate',()=>void navigateSearchResult())
  offClose=Events.On('xfile:close-blocked',event=>{if(event.data==='main')showToast('操作尚未结束，请等待完成或先取消任务后再关闭。','error')})
  offFavoriteDrop=Events.On('xfile:favorite-drop',event=>{if(Array.isArray(event.data))void collectFavorites(event.data.filter((path):path is string=>typeof path==='string'))})
  offOperation=Events.On('xfile:operation',event=>{
   liveOperation.value=event.data as Task
-  if(liveOperation.value.status==='running'&&centerOperation.value?.id!==liveOperation.value.id){resetDirectorySizes();beginCenterTask('operation');centerOperation.value=liveOperation.value}
+  if((liveOperation.value.status==='running'||liveOperation.value.rollback?.status==='running')&&centerOperation.value?.id!==liveOperation.value.id){resetDirectorySizes();beginCenterTask('operation');centerOperation.value=liveOperation.value}
   if(centerKind.value==='operation'&&centerOperation.value?.id===liveOperation.value.id)centerOperation.value=liveOperation.value
   tasks.value=[liveOperation.value,...tasks.value.filter(t=>t.id!==liveOperation.value!.id)]
   if(operationTask.value?.id===liveOperation.value.id&&liveOperation.value.status!=='running')void inspectTask(liveOperation.value)
  })
- try{const info=await api<{home:string;locations:{name:string;path:string}[]}>('Home');home.value=info.home;locations.value=info.locations;await navigate(home.value);await loadTasks()}catch(e){showToast(friendlyError(e),'error')}
+ try{const info=await api<{home:string;locations:{name:string;path:string}[];platform?:string;searchLocation?:SearchLocation}>('Home');home.value=info.home;locations.value=info.locations;isWindows.value=info.platform==='windows';isMac.value=info.platform==='darwin';void loadLocalDisks();await navigate(home.value);searchNavigationReady=true;if(info.searchLocation)await navigateSearchResult(info.searchLocation);if(pendingSearchNavigation){pendingSearchNavigation=false;await navigateSearchResult()};await loadTasks()}catch(e){searchNavigationReady=true;showToast(friendlyError(e),'error')}
 })
-onUnmounted(()=>{finishSidebarResize();finishPaneResize();resetDirectorySizes();offOperation?.();offFavoriteDrop?.();offClose?.();window.removeEventListener('pointerdown',dismissMenu);window.removeEventListener('resize',fitSidebar);window.removeEventListener('blur',finishPaneResize);window.removeEventListener('blur',finishSidebarResize)})
+onUnmounted(()=>{searchTaskDisposed=true;offSearchState?.();groupFolderMotion.cancel();finishSidebarResize();finishPaneResize();resetDirectorySizes();offOperation?.();offFavoriteDrop?.();offClose?.();offSearchLocate?.();window.removeEventListener('pointerdown',dismissMenu);window.removeEventListener('resize',fitSidebar);window.removeEventListener('blur',finishPaneResize);window.removeEventListener('blur',finishSidebarResize)})
 </script>
 
 <template>
  <AppToast ref="toast"/>
- <div class="app-shell" :class="{'sidebar-hidden':sidebarHidden,'sidebar-resizing':resizingSidebar,'pane-resizing':resizingPane,'file-dragging':dragPreview}" :style="{'--sidebar-width':`${sidebarHidden?0:sidebarWidth}px`}">
+ <div class="app-shell" :class="{'tasks-page':view==='tasks','sidebar-hidden':sidebarHidden,'sidebar-resizing':resizingSidebar,'pane-resizing':resizingPane,'file-dragging':dragPreview}" :style="{'--sidebar-width':`${sidebarHidden?0:sidebarWidth}px`}">
   <div class="window-drag-region" aria-hidden="true"></div>
-  <button ref="sidebarToggle" type="button" class="icon-button sidebar-toggle" :aria-label="sidebarHidden?'显示侧边栏':'隐藏侧边栏'" :title="sidebarHidden?'显示侧边栏':'隐藏侧边栏'" :aria-expanded="!sidebarHidden" aria-controls="app-sidebar" @click="toggleSidebar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M5.5 8h1M5.5 11h1M5.5 14h1"/></svg></button>
   <aside v-show="!sidebarHidden" id="app-sidebar" class="sidebar" aria-label="侧边栏">
    <div class="sidebar-section">工作空间</div>
-   <button :class="['nav-item',{active:view!=='tasks'}]" aria-label="文件浏览" title="文件浏览" @click="view='files'"><FolderOpened/><span class="nav-label">文件浏览</span></button>
+   <button v-if="canShowComputer" :class="['nav-item',{active:view==='files'&&atComputer}]" aria-label="此电脑" title="此电脑" :disabled="running" @click="showComputer()"><Monitor/><span class="nav-label">此电脑</span></button>
+   <button :class="['nav-item',{active:view==='files'&&!atComputer}]" aria-label="文件浏览" title="文件浏览" :disabled="running" @click="showFiles"><FolderOpened/><span class="nav-label">文件浏览</span></button>
    <button :class="['nav-item',{active:view==='tasks'}]" aria-label="任务与日志" title="任务与日志" @click="view='tasks';loadTasks()"><Clock/><span class="nav-label">任务与日志</span><span v-if="tasks.length" class="nav-count">{{tasks.length}}</span></button>
+   <div v-scrollbars="'y'" class="sidebar-shortcuts" :class="{'has-local-disks':isWindows}">
+   <section v-if="isWindows" class="sidebar-disks" aria-label="本地磁盘" :aria-busy="localDisksLoading">
+    <div class="sidebar-section locations-heading"><span>本地磁盘</span><span v-if="!localDisksLoading&&!localDisksError&&localDisks.length" class="nav-count">{{localDisks.length}}</span></div>
+    <p v-if="localDisksLoading" class="sidebar-disk-state" role="status">正在读取磁盘…</p>
+    <div v-else-if="localDisksError" class="sidebar-disk-state" role="status"><p class="error-text">{{localDisksError}}</p><button type="button" class="text-button" @click="loadLocalDisks(atComputer)">重新读取</button></div>
+    <p v-else-if="!localDisks.length" class="sidebar-disk-state" role="status">未发现可用盘符</p>
+    <button v-for="disk in localDisks" v-else :key="disk.path" type="button" :class="['nav-item location disk-location',{active:view==='files'&&pathKey(path)===pathKey(disk.path)}]" :aria-current="view==='files'&&pathKey(path)===pathKey(disk.path)?'location':undefined" :title="disk.path" :disabled="running" @click="view='files';navigate(disk.path)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 5-3 9v4a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-4l-3-9Z"/><path d="M2 14h20M6 17h.01M9 17h.01"/></svg><span class="nav-label ellipsis">{{disk.name}}</span></button>
+   </section>
    <section id="sidebar-favorites" class="sidebar-favorites" :class="{collecting:dragPreview?.area==='favorite'}" :data-file-drop-target="canCollectFavorite?'favorites':undefined" aria-label="常用位置与收藏" :aria-busy="favoriteBusy">
    <div class="sidebar-section locations-heading"><span>常用位置</span><button class="icon-button" aria-label="收藏目录" title="收藏目录" :disabled="!sidebarReady||running||favoriteBusy" @click="chooseFavorite"><Plus/></button></div>
-   <div v-scrollbars class="sidebar-locations">
+   <div v-scrollbars="isWindows?false:undefined" class="sidebar-locations">
     <button v-for="(loc,i) in locations" :key="loc.path" :class="['nav-item location',{active:view==='files'&&pathKey(path)===pathKey(loc.path)}]" :aria-label="loc.name" :title="`${loc.name}：${loc.path}`" @click="view='files';navigate(loc.path)"><House v-if="i===0"/><Monitor v-else-if="loc.name==='桌面'"/><Download v-else-if="loc.name==='下载'"/><Document v-else/><span class="nav-label ellipsis">{{loc.name}}</span></button>
     <div v-for="favorite in favorites" :key="favorite.path" class="favorite-location">
      <button :class="['nav-item location',{active:favorite.dir&&view==='files'&&pathKey(path)===pathKey(favorite.path)}]" :data-favorite-path="favorite.path" :aria-label="base(favorite.path)" :title="favorite.path" :disabled="running||favoriteBusy||!favorite.dir&&browserLoading" @click="openFavorite(favorite)"><FileIcon :name="favorite.path" :dir="favorite.dir"/><span class="nav-label ellipsis">{{base(favorite.path)}}</span></button>
      <button class="icon-button unpin-favorite" :aria-label="`取消收藏 ${base(favorite.path)}`" :title="`取消收藏 ${base(favorite.path)}`" :disabled="!sidebarReady||favoriteBusy" @click="unpinFavorite(favorite.path)"><Close/></button>
     </div>
    </div>
-   <p class="favorite-drop-hint">拖入文件或文件夹以收藏</p>
    </section>
+   </div>
+   <div class="sidebar-footer"><AppSettings @error="showToast($event,'error')"/></div>
    <div class="sidebar-resizer" role="separator" tabindex="0" aria-label="调整侧边栏宽度" aria-orientation="vertical" aria-controls="app-sidebar" :aria-valuemin="sidebarMin" :aria-valuemax="sidebarMax" :aria-valuenow="sidebarWidth" @pointerdown="startSidebarResize" @pointermove="resizeSidebar" @pointerup="finishSidebarResize" @pointercancel="finishSidebarResize" @lostpointercapture="finishSidebarResize" @keydown="sidebarKeys"></div>
   </aside>
   <main :class="{'browser-preview':!native}">
-   <AppSettings @error="showToast($event,'error')"/>
    <div v-if="!native" class="banner amber-banner">浏览器界面预览 · 本地文件功能请在 XFile 桌面客户端中使用</div>
 
    <template v-if="view==='files'">
     <header class="toolbar browser-toolbar">
-     <div class="nav-buttons"><button class="icon-button" aria-label="后退" :disabled="historyIndex<=0" @click="goHistory(-1)"><ArrowLeft/></button><button class="icon-button" aria-label="前进" :disabled="historyIndex>=history.length-1" @click="goHistory(1)"><ArrowRight/></button><button class="icon-button" aria-label="上一级" :disabled="!path||parent(path)===path" @click="navigate(parent(path))"><ArrowUp/></button></div>
-     <h1 class="directory-title" :title="path||currentName">{{currentName}}</h1><button class="icon-button switch-directory" aria-label="切换当前目录" title="切换目录" :disabled="browserLoading" @click="chooseBrowse()"><Switch/></button>
+     <button ref="sidebarToggle" type="button" class="icon-button sidebar-toggle" :aria-label="sidebarHidden?'显示侧边栏':'隐藏侧边栏'" :title="sidebarHidden?'显示侧边栏':'隐藏侧边栏'" :aria-expanded="!sidebarHidden" :aria-pressed="!sidebarHidden" aria-controls="app-sidebar" @click="toggleSidebar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v16H3ZM9 4v16M5 8h2M5 12h2"/></svg></button>
+     <div class="nav-buttons"><button class="icon-button" aria-label="后退" :disabled="historyIndex<=0" @click="goHistory(-1)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button><button class="icon-button" aria-label="前进" :disabled="historyIndex>=history.length-1" @click="goHistory(1)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button><button class="icon-button" aria-label="上一级" :disabled="!canGoUp(path)" @click="navigateUp()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button></div>
+     <h1 class="directory-title" :title="path||currentName">{{currentName}}</h1>
      <div class="toolbar-actions">
-      <div ref="toolbarMenus" class="toolbar-menus" @keydown="menuKeys">
+      <div v-if="!atComputer" ref="toolbarMenus" class="toolbar-menus" @keydown="menuKeys">
        <div v-for="menu in ['文件','功能','操作','查看']" :key="menu" class="toolbar-menu">
         <button class="menu-trigger" aria-haspopup="menu" :aria-expanded="activeMenu===menu" @click="activeMenu=activeMenu===menu?'':menu" @keydown.down.prevent.stop="activeMenu=menu;nextTick(()=>toolbarMenus?.querySelector<HTMLButtonElement>('.toolbar-menu-popup button:not(:disabled)')?.focus())">{{menu}}<ArrowDown/></button>
         <div v-if="activeMenu===menu" class="toolbar-menu-popup" role="menu" :aria-label="menu+'菜单'" @click="($event.target as HTMLElement).closest('button')&&(activeMenu='')">
@@ -642,12 +805,16 @@ onUnmounted(()=>{finishSidebarResize();finishPaneResize();resetDirectorySizes();
           <button v-for="option in sortOptions" :key="option.value" role="menuitemradio" :aria-checked="sortField===option.value" @click="changeSort(option.value)"><Check v-if="sortField===option.value"/><span v-else class="menu-icon-space"></span>{{option.label}}<span v-if="sortField===option.value" class="sort-direction">{{sortDirection==='asc'?'升序':'降序'}}</span></button>
          </template>
          <template v-else-if="menu==='功能'">
+          <button role="menuitem" @click="openFeature('search')"><Search/>全局搜索</button>
+          <div class="context-separator" role="separator"></div>
           <button role="menuitem" :disabled="!path||browserLoading" @click="beginArchive"><Operation/>按属性归档</button>
-          <button role="menuitem" :disabled="!path||browserLoading" @click="beginCompare"><Switch/>双目录对比与合并</button>
-          <button role="menuitem" :disabled="!path||browserLoading" @click="beginTextDirectories"><FolderOpened/>从文本创建目录</button>
           <button role="menuitem" :disabled="toolsDisabled" @click="beginMerge()"><Operation/>归并目录</button>
           <button role="menuitem" :disabled="toolsDisabled" @click="beginMerge('extract')"><Files/>递归提取文件</button>
+          <div class="context-separator" role="separator"></div>
+          <button role="menuitem" :disabled="!path||browserLoading" @click="beginTextDirectories"><FolderOpened/>从文本创建目录</button>
           <button role="menuitem" :disabled="toolsDisabled||selected.length>1" @click="beginStructure"><Document/>导出目录结构</button>
+          <div class="context-separator" role="separator"></div>
+          <button role="menuitem" :disabled="!path||browserLoading" @click="beginCompare"><Switch/>双目录对比与合并</button>
          </template>
          <button v-else-if="menu==='操作'" role="menuitem" @click="openJump"><ArrowRight/>跳转目录</button>
          <button v-else role="menuitemcheckbox" :aria-checked="showHidden" @click="showHidden=!showHidden"><Check v-if="showHidden"/><span v-else class="menu-icon-space"></span>查看隐藏项目</button>
@@ -655,44 +822,46 @@ onUnmounted(()=>{finishSidebarResize();finishPaneResize();resetDirectorySizes();
        </div>
       </div>
       <button class="icon-button split-button" :class="{active:panes.length>1}" aria-label="分屏" :title="panes.length>=5?'已达到最多 5 屏':'分屏（最多 5 屏）'" :disabled="panes.length>=5" @click="splitPane"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M12 4v16"/></svg></button>
-      <button class="icon-button" aria-label="刷新当前目录" title="刷新当前目录" :disabled="!path||browserLoading" @click="refreshCurrentFiles"><Refresh :class="{spin:browserLoading}"/></button>
-      <button class="icon-button" :class="{'search-active':search}" aria-label="搜索当前目录" :title="search?`搜索：${search}`:'搜索当前目录'" @click="openSearch"><Search/></button>
+      <button v-if="!atComputer" class="icon-button" aria-label="刷新当前目录" title="刷新当前目录" :disabled="!path||browserLoading" @click="refreshCurrentFiles"><Refresh :class="{spin:browserLoading}"/></button>
+      <button v-if="!atComputer" class="icon-button" :class="{'search-active':search}" aria-label="搜索当前目录" :title="search?`搜索：${search}`:'搜索当前目录'" @click="openSearch"><Search/></button>
       <button v-if="search" class="icon-button" aria-label="清除搜索" title="清除搜索" @click="search=''"><Close/></button>
      </div>
     </header>
     <div v-scrollbars="panes.length>1?'x':false" class="browser-content" :class="{'split-content':panes.length>1}">
      <template v-for="(pane,index) in panes" :key="pane.id">
      <div v-if="index>0" class="pane-resizer" role="separator" tabindex="0" :aria-label="`调整分屏 ${index} 和 ${index+1} 宽度`" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round((paneWidths[panes[index-1]!.id]||1)/((paneWidths[panes[index-1]!.id]||1)+(paneWidths[pane.id]||1))*100)" @pointerdown="startPaneResize" @pointermove="resizePane" @pointerup="finishPaneResize" @pointercancel="finishPaneResize" @lostpointercapture="finishPaneResize" @keydown="paneResizeKeys"></div>
-     <FilePane :pane="pane" :index="index" :active="pane.id===activePaneId" :multiple="panes.length>1" :style="panes.length>1&&paneWidths[pane.id]?{flex:`${paneWidths[pane.id]} 0 0px`}:undefined" :running="running" :batch-size-loading="pane.id===activePaneId&&batchSizeLoading" :drag-preview="dragPreview"
-      @activate="activatePane(pane)" @close="closePane(pane)" @navigate="(to,record=true)=>navigate(to,record,true,pane)" @refresh="refreshPane(pane)" @browse="activatePane(pane);chooseBrowse(pane)"
+     <FilePane :pane="pane" :index="index" :active="pane.id===activePaneId" :multiple="panes.length>1" :can-go-up="canGoUp(pane.path)" :directory-name="directoryName(pane.path)" :style="panes.length>1&&paneWidths[pane.id]?{flex:`${paneWidths[pane.id]} 0 0px`}:undefined" :running="running" :batch-size-loading="pane.id===activePaneId&&batchSizeLoading" :drag-preview="dragPreview"
+      @activate="activatePane(pane)" @close="closePane(pane)" @navigate="(to,record=true)=>navigate(to,record,true,pane)" @history="goHistory($event,pane)" @up="navigateUp(pane)" @refresh="refreshPane(pane)" @browse="activatePane(pane);chooseBrowse(pane)"
       @context="fileContext" @open-file="activatePane(pane);fileActions?.openEntry($event)" @error="showToast($event,'error')" @drag-start="startFileDrag" @cancel-drag="cancelFileDrag" @scroll-element="registerPaneScroll(pane,$event)" @row="(entry,element)=>registerDragRow(entry,element,String(pane.id))"
-      @expanded="(path,value)=>setDirectoryExpanded(path,value,pane)" @listed="(path,entries)=>pruneExpandedDirectories(path,entries,pane)" @calculate-size="activatePane(pane);calculateDirectorySize($event)" @calculate-all="activatePane(pane);calculateAllDirectorySizes()" @calculate-level="(path,entries)=>{if(pane.id===activePaneId)calculateExpandedSizes(path,entries)}"/>
+      @expanded="(path,value)=>setDirectoryExpanded(path,value,pane)" @listed="(path,entries)=>pruneExpandedDirectories(path,entries,pane)" @calculate-size="(path,descendants)=>{activatePane(pane);calculateDirectorySize(path,descendants)}" @calculate-all="activatePane(pane);calculateAllDirectorySizes()">
+      <template #computer><DiskOverview :empty-label="isMac?'未发现可用磁盘':undefined" :disks="localDisks" :details="diskDetails" :loading="localDisksLoading" :error="localDisksError" :running="running" :ejecting="ejectingDisk" @details="diskInformation?.open($event)" @eject="ejectDiskImage" @navigate="navigate($event,true,true,pane)" @refresh="loadLocalDisks(true)"/></template>
+     </FilePane>
      </template>
     </div>
 
    </template>
 
    <template v-else-if="view==='tasks'">
-    <header class="page-heading tasks-heading"><div><div class="eyebrow">操作记录</div><h1 class="with-help">任务与日志<HelpTip label="任务与日志说明" text="记录归并、提取、移动、复制、重命名、删除、新建文件夹和导出目录结构的执行结果。复制在粘贴写入文件后记录；浏览、简介、统计和预览等只读操作不记录。"/></h1></div><div class="heading-actions"><button class="button" :disabled="!tasks.length||running||deletingLogs" @click="requestLogDelete()"><Delete/>清空全部记录</button><button class="button" :disabled="deletingLogs" @click="loadTasks"><Refresh/>刷新</button></div></header>
-    <div v-scrollbars class="tasks-list"><div v-if="!tasks.length" class="empty-state"><Clock/><h2>还没有执行记录</h2><button class="button" @click="view='files'">浏览文件</button></div><article v-for="t in tasks" :key="t.id" class="task-card"><div class="task-icon" :class="{success:t.status==='succeeded'}"><Check v-if="t.status==='succeeded'"/><Warning v-else/></div><div class="task-info"><h3>{{taskName(t)}} · {{taskStatus(t)}}</h3><p>{{t.id}} · {{t.moved}} / {{t.total}} {{t.operation?'个项目已完成':'个文件已移动'}}</p><p v-if="t.error" class="error-text">{{friendlyError(t.error)}}</p></div><button class="button small" @click="inspectTask(t)">{{t.status==='recovery_required'?'核对中断任务':'查看结果'}}</button><button class="icon-button" aria-label="打开任务报告" @click="openReports(t.id)"><FolderOpened/></button><button class="icon-button delete-log" :aria-label="`删除日志 ${t.id}`" title="删除记录" :disabled="running||deletingLogs||t.status==='running'" @click="requestLogDelete(t.id)"><Delete/></button></article></div>
+    <header class="page-heading tasks-heading task-history-heading"><button ref="sidebarToggle" type="button" class="icon-button sidebar-toggle" :aria-label="sidebarHidden?'显示侧边栏':'隐藏侧边栏'" :title="sidebarHidden?'显示侧边栏':'隐藏侧边栏'" :aria-expanded="!sidebarHidden" :aria-pressed="!sidebarHidden" aria-controls="app-sidebar" @click="toggleSidebar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v16H3ZM9 4v16M5 8h2M5 12h2"/></svg></button><h1 class="with-help">任务与日志<HelpTip label="任务与日志说明" text="记录文件操作的执行结果。重命名、批量重命名和移动的新记录可回滚；回滚时原目录不存在则中断。"/></h1><div class="heading-actions"><button class="button" :disabled="!tasks.length||running||deletingLogs" @click="requestLogDelete()"><Delete/><span>清空记录</span></button><button class="button" :disabled="deletingLogs" @click="loadTasks"><Refresh/><span>刷新</span></button></div></header>
+    <TasksView :tasks="tasks" :running="running" :deleting="deletingLogs" @refresh="loadTasks" @delete="requestLogDelete" @reports="openReports" @export="exportReports" @inspect="inspectTask" @recovery="prepareRecovery" @browse="view='files'" @busy="rollbackBusy=$event" @error="showToast($event,'error')" @changed="refreshFiles" @filter-count="taskVisibleCount=$event"/>
    </template>
 
-    <footer v-show="view==='files'||view==='tasks'" class="browser-status">
+    <footer v-show="view==='files'&&!atComputer||view==='tasks'" class="browser-status">
      <template v-if="view==='files'">
      <nav v-scrollbars="'x'" ref="pathBar" class="path-breadcrumbs" aria-label="目录路径"><ol v-if="breadcrumbs.length"><li v-for="(crumb,index) in breadcrumbs" :key="crumb.path"><ArrowRight v-if="index" class="breadcrumb-separator" aria-hidden="true"/><button class="breadcrumb-button" :title="crumb.path" :aria-label="`${breadcrumbIsFolder(index)?'进入目录':'文件'} ${crumb.path}`" :aria-current="pathKey(crumb.path)===pathKey(path)?'location':undefined" :disabled="!breadcrumbIsFolder(index)" @click="navigate(crumb.path)"><Monitor v-if="index===0" class="breadcrumb-root" aria-hidden="true"/><FileIcon v-else :name="crumb.name" :dir="breadcrumbIsFolder(index)"/><span>{{crumb.name}}</span></button></li></ol><span v-else class="muted">尚未选择目录</span></nav>
      <span class="status-count" role="status" aria-live="polite">{{visible.length}} 个项目</span>
      <button class="icon-button copy-status-path" :disabled="!statusPath" :title="statusPath?`复制路径：${statusPath}`:'复制路径'" aria-label="复制当前路径" @click="copyPath()"><CopyDocument/></button>
      <RecentDirectories ref="recentDirectories" @open="taskCenter?.close();fileStation?.close()" @navigate="navigate($event)" @error="showToast($event,'error')"/>
      </template>
-     <span v-else class="status-spacer"></span>
-     <TaskCenter ref="taskCenter" :size-tasks="sizeTasks" :operation="centerOperation" :running="running" :session="centerRevision" @retry="calculateDirectorySize" @open="recentDirectories?.close();fileStation?.close()" @inspect="inspectTask">
+     <template v-else><span class="task-history-count" role="status" aria-live="polite">{{taskVisibleCount}} 条记录<span v-if="taskVisibleCount!==tasks.length"> / 共 {{tasks.length}} 条</span></span><span class="task-history-order">按时间倒序</span><span class="status-spacer"></span></template>
+     <TaskCenter ref="taskCenter" :size-tasks="sizeTasks" :operation="centerOperation" :running="running" :session="centerRevision" :search-index="searchIndexTask" :search-error="searchIndexError" @retry="calculateDirectorySize" @open="recentDirectories?.close();fileStation?.close()" @inspect="inspectTask">
       <TaskDetails v-if="centerOperation&&!centerOperation.operation" :task="centerOperation" @close="taskCenter?.close()" @cancel="cancelTask" @reports="openReports" @export="exportReports" @recovery="prepareRecovery" @rescan="prepareRecovery(centerOperation.id)"/>
 
      </TaskCenter>
      <FileStation ref="fileStation" :entries="stationEntries" :running="running||view!=='files'" :drag-preview="dragPreview" @open="taskCenter?.close();recentDirectories?.close();fileActions?.close()" @clear="stationEntries=[]" @copy="fileActions?.copyEntries($event)" @copy-path="copyPath" @move="fileActions?.moveEntries($event)" @remove="unstageStation" @delete="fileActions?.deleteEntries($event)" @info="stationInfo" @drag-start="startStationDrag" @cancel-drag="cancelFileDrag"/>
     </footer>
    <Teleport to="body"><div v-if="dragPreview&&dragPreview.area!=='station'" class="file-drag-preview" :class="{'invalid':!dragPreview.target&&dragPreview.area!=='favorite'}" :style="{left:`min(${dragPreview.x+16}px, calc(100vw - 240px))`,top:`min(${dragPreview.y+18}px, calc(100vh - 48px))`}" aria-hidden="true"><FileIcon :name="dragPreview.sources[0]!.name" :dir="dragPreview.sources[0]!.dir"/><span>{{dragPreview.area==='favorite'?`收藏 ${dragPreview.count} 个项目`:dragPreview.target?(dragPreview.target.dir?`移动 ${dragPreview.count} 个项目`:'合成文件夹'):`${dragPreview.sources.length} 个项目 · 请选择目标`}}</span></div></Teleport>
-   <FileActions ref="fileActions" :selected="selected" :directory="path" :running="running" :loading="browserLoading" :active="view==='files'" :pane-id="activePaneId" @navigate="navigate" @busy="fileBusy=$event" @refresh="refreshCurrentFiles" @changed="refreshFiles" @removed="removeStation" @grouped="groupedFiles" @new-folder="newFolder" @info="showInfo" @copy-path="copyPath" @notice="showToast($event)" @error="showToast($event,'error')"/>
+   <FileActions ref="fileActions" :selected="selected" :directory="path" :running="running" :loading="browserLoading" :active="view==='files'&&!atComputer" :pane-id="activePaneId" :platform="isMac?'darwin':isWindows?'windows':''" @navigate="navigate" @busy="fileBusy=$event" @refresh="refreshCurrentFiles" @changed="refreshFiles" @removed="removeStation" @grouping="groupFolderMotion.capture(paneScrolls.get(activePaneId),$event)" @grouped="groupedFiles" @new-folder="newFolder" @info="showInfo" @copy-path="copyPath" @notice="showToast($event)" @error="showToast($event,'error')"/>
   </main>
   <MoveDirectoryPicker ref="favoritePicker" purpose="favorite" @select="pinFavorite"/>
   <MoveDirectoryPicker ref="browsePicker" purpose="browse" @select="browseSelected"/>
@@ -705,7 +874,7 @@ onUnmounted(()=>{finishSidebarResize();finishPaneResize();resetDirectorySizes();
   <dialog v-scrollbars ref="searchDialog" class="confirm-dialog search-dialog" aria-labelledby="search-title"><form @submit.prevent="searchDialog?.close()"><div class="info-heading"><h2 id="search-title">搜索当前目录</h2><button type="button" class="icon-button" aria-label="关闭搜索" @click="searchDialog?.close()"><Close/></button></div><p class="search-scope" :title="path">{{path||'当前目录'}} · 不含子目录</p><label class="dialog-search-field"><Search/><input ref="searchInput" v-model="search" type="search" placeholder="输入文件或文件夹名称" aria-label="搜索文件或文件夹名称"/></label><p role="status" aria-live="polite">{{search?`找到 ${visible.length} 个项目`:'按名称搜索当前目录的文件和文件夹'}}</p><div class="dialog-actions"><button type="button" class="button" :disabled="!search" @click="search='';searchInput?.focus()">清除搜索</button><button type="submit" class="button primary">查看结果</button></div></form></dialog>
   <dialog v-scrollbars ref="logDeleteDialog" class="confirm-dialog" aria-labelledby="log-delete-title" @cancel="deletingLogs&&$event.preventDefault()" @close="pendingLogDelete=null">
    <h2 id="log-delete-title">{{pendingLogDelete===''?'清空全部记录？':'删除这条记录？'}}</h2>
-   <p>仅删除日志和报告，不影响已操作的文件。删除后无法再通过这些记录查看详情或恢复任务。</p>
+   <p>仅删除日志和报告，不影响已操作的文件。删除后无法再通过这些记录查看详情、回滚操作或恢复任务。</p>
    <div class="dialog-actions"><button class="button" autofocus :disabled="deletingLogs" @click="logDeleteDialog?.close()">取消</button><button class="button danger-button" :disabled="deletingLogs||running" @click="deleteLogs">{{deletingLogs?'正在删除…':pendingLogDelete===''?'清空全部记录':'删除记录'}}</button></div>
   </dialog>
   <dialog v-scrollbars ref="mergeResultDialog" class="confirm-dialog merge-result-dialog" aria-label="归并与提取结果" @close="inspectedMerge=null">
@@ -724,6 +893,7 @@ onUnmounted(()=>{finishSidebarResize();finishPaneResize();resetDirectorySizes();
     <div class="dialog-actions"><button class="button" @click="openReports(operationTask.id)">打开日志</button><button class="button" @click="exportReports(operationTask.id)">导出报告</button></div>
    </template>
   </dialog>
+  <DiskInformation ref="diskInformation"/>
   <dialog v-scrollbars ref="infoDialog" class="confirm-dialog info-dialog" aria-label="显示简介" @close="infoEntries=[]">
    <div class="info-heading"><h2>显示简介</h2><button class="icon-button" aria-label="关闭简介" @click="infoDialog?.close()"><Close/></button></div>
    <article v-if="infoEntries.length>1" class="entry-info"><h3>{{infoEntries.length}} 个项目</h3><dl><dt>大小</dt><dd><DirectoryCount :entries="infoEntries" metric="size"/></dd><dt>文件数量</dt><dd><DirectoryCount :entries="infoEntries"/></dd></dl></article>

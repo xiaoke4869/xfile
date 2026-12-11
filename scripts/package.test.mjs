@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const paths = [
   'build/config.yml', 'build/darwin/Info.plist', 'build/darwin/Info.dev.plist',
-  'build/windows/info.json', 'build/windows/nsis/wails_tools.nsh',
+  'build/windows/info.json', 'build/windows/nsis/wails_tools.nsh', 'build/windows/nsis/project.nsi',
   'build/windows/msix/app_manifest.xml', 'build/windows/msix/template.xml',
   'frontend/package.json', 'frontend/package-lock.json', 'scripts/package.mjs',
 ]
@@ -36,7 +36,7 @@ esac
     const config = () => readFileSync(join(fixture, 'build/config.yml'), 'utf8')
     const initial = config()
     const initialLock = JSON.parse(readFileSync(join(fixture, 'frontend/package-lock.json')))
-    for (const version of ['v1.2.3', '1.2', '01.2.3', '1.2.3-beta', '1.100.0', '../1.2.3']) {
+    for (const version of ['v1.2.3', '1.2', '01.2.3', '1.2.3-beta', '1.100.0', '../1.2.3', '1.2.3-alpha.0', '1.2.3-beta.256', '1.2.3-alpha.01', '1.2.3-rc.1']) {
       assert.notEqual(run(version).status, 0)
       assert.equal(config(), initial)
     }
@@ -79,6 +79,31 @@ esac
       ? ['task darwin:package:universal', 'task darwin:create:dmg', 'package GOOS=windows GOARCH=amd64']
       : ['package GOOS=windows GOARCH=amd64'])
     if (target === 'all') assert.equal(readFileSync(join(fixture, 'bin/XFile-1.2.3-macos-universal.dmg'), 'utf8'), 'dmg\n')
+    for (const channel of ['alpha', 'beta']) {
+      const prerelease = `1.2.3-${channel}.1`
+      assert.equal(run(prerelease, target).status, 0)
+      assert.match(config(), /  version: "1\.2\.3"/)
+      for (const path of ['build/darwin/Info.plist', 'build/darwin/Info.dev.plist']) {
+        const plist = readFileSync(join(fixture, path), 'utf8')
+        assert.match(plist, new RegExp(`<key>CFBundleVersion</key>\\s*<string>1\\.2\\.3${channel[0]}1</string>`))
+        assert.match(plist, /<key>CFBundleShortVersionString<\/key>\s*<string>1\.2\.3<\/string>/)
+        assert.ok(plist.includes(prerelease))
+      }
+      const metadata = JSON.parse(readFileSync(infoPath, 'utf8'))
+      assert.equal(metadata.fixed.file_version, '1.2.3')
+      assert.equal(metadata.info['0409'].ProductVersion, prerelease)
+      assert.ok(readFileSync(join(fixture, 'build/windows/nsis/wails_tools.nsh'), 'utf8').includes(`!define INFO_PRODUCTVERSION "${prerelease}"`))
+      assert.ok(readFileSync(join(fixture, 'build/windows/nsis/project.nsi'), 'utf8').includes('!define INFO_NUMERICVERSION "1.2.3"'))
+      for (const path of ['build/windows/msix/app_manifest.xml', 'build/windows/msix/template.xml']) {
+        assert.match(readFileSync(join(fixture, path), 'utf8'), /Version="1\.2\.3\.0"/)
+      }
+      assert.equal(JSON.parse(readFileSync(join(fixture, 'frontend/package.json'))).version, prerelease)
+      const prereleaseLock = JSON.parse(readFileSync(join(fixture, 'frontend/package-lock.json')))
+      assert.equal(prereleaseLock.version, prerelease)
+      assert.equal(prereleaseLock.packages[''].version, prerelease)
+      assert.equal(readFileSync(join(fixture, `bin/XFile-${prerelease}-windows-x64-setup.exe`), 'utf8'), 'installer\n')
+      if (target === 'all') assert.equal(readFileSync(join(fixture, `bin/XFile-${prerelease}-macos-universal.dmg`), 'utf8'), 'dmg\n')
+    }
     writeFileSync(installer, 'old build')
     assert.equal(run('1.2.3').status, 0)
     assert.equal(readFileSync(installer, 'utf8'), 'installer\n')

@@ -23,7 +23,7 @@ setTransport({async call(object,method,windowName,request){
  if(name==='Tasks')return []
  if(name==='List')return args[0]==='/text'?[entry('/text/target'),...(created?[entry('/text/项目甲')]:[])]:[]
  if(name==='EntryInfo')return entry(args[0])
- if(name==='DirectoryText')return 'text\n├── target\n└── 项目甲\n    └── 资料\n'
+ if(name==='DirectoryPreview')return {text:'text\n├── target\n└── 项目甲\n    └── 资料\n',entries:[],skippedDirectories:[],limited:false}
  if(name==='ExportDirectoryText'){document.body.dataset.exportCalls=String(calls.filter(call=>call.name==='ExportDirectoryText').length);return '/text/目录结构.txt'}
  if(name==='PreviewTextDirectories'){
   if(args[1]==='slow'){await new Promise(resolve=>setTimeout(resolve,1400));throw new Error('过期响应')}

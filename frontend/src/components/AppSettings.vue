@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { vScrollbars } from '../scrollbars'
 import { nextTick,onMounted,onUnmounted,ref,useId } from 'vue'
-import { ArrowDown,Check,Close,Document,InfoFilled,Monitor,Moon,Setting,Sunny } from '@element-plus/icons-vue'
+import { Check,Close,Document,InfoFilled,Monitor,Moon,Setting,Sunny } from '@element-plus/icons-vue'
 import { Browser } from '@wailsio/runtime'
 import { api,native } from '../api'
 import { friendlyError } from '../errors'
@@ -48,7 +48,7 @@ onUnmounted(()=>window.removeEventListener('pointerdown',dismiss))
 
 <template>
  <div ref="menu" class="app-settings toolbar-menu" @keydown="menuKeys">
-  <button ref="trigger" class="menu-trigger settings-trigger" aria-haspopup="menu" :aria-expanded="opened" :aria-controls="`${id}-menu`" @click="opened=!opened"><Setting/><span>设置</span><ArrowDown/></button>
+  <button ref="trigger" class="menu-trigger settings-trigger" aria-haspopup="menu" :aria-expanded="opened" :aria-controls="`${id}-menu`" @click="opened=!opened"><Setting/><span>设置</span></button>
   <div v-if="opened" :id="`${id}-menu`" class="toolbar-menu-popup" role="menu" aria-label="设置菜单">
    <div :id="`${id}-appearance`" class="context-caption">外观</div>
    <div role="group" :aria-labelledby="`${id}-appearance`">

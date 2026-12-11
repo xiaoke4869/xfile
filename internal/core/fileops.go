@@ -13,9 +13,14 @@ import (
 )
 
 type OperationItem struct {
-	Source string `json:"source"`
-	Target string `json:"target"`
-	Error  string `json:"error"`
+	Source          string `json:"source"`
+	Target          string `json:"target"`
+	Error           string `json:"error"`
+	Changed         bool   `json:"changed,omitempty"`
+	Order           int    `json:"order,omitempty"`
+	Fingerprint     string `json:"fingerprint,omitempty"`
+	RollbackCurrent string `json:"rollbackCurrent,omitempty"`
+	RollbackState   string `json:"rollbackState,omitempty"`
 }
 type OperationResult struct {
 	Items []OperationItem `json:"items"`
@@ -100,6 +105,9 @@ func TransferEntries(ctx context.Context, paths []string, target string, move bo
 			item.Target, err = transferEntry(ctx, source, target, move)
 			if err != nil {
 				item.Error = err.Error()
+			} else if move {
+				item.Changed = true
+				item.Order = len(result.Items) + 1
 			}
 		}
 		result.Items = append(result.Items, item)

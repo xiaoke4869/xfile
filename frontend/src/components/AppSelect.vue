@@ -71,10 +71,10 @@ onUnmounted(cleanup)
 </template>
 
 <style scoped>
-.app-select{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-width:0;min-height:36px;padding:9px 11px;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);color:var(--text-secondary);font-size:12px;line-height:1.4;text-align:left;box-shadow:0 1px 2px #182b4805;transition:border-color .15s,box-shadow .15s,background .15s}
+.app-select{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-width:0;height:32px;min-height:32px;padding:5px 9px;background:var(--field-bg);border:1px solid transparent;border-radius:5px;color:var(--text);font-size:13px;line-height:20px;text-align:left;box-shadow:none;transition:border-color .15s,box-shadow .15s,background .15s}
 .app-select>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.app-select>svg{width:12px;height:12px;color:var(--placeholder);transition:transform .15s}
-.app-select:hover:not(:disabled){border-color:var(--border-hover);background:var(--accent-subtle)}.app-select.expanded{border-color:var(--border-hover);box-shadow:none}.app-select.expanded>svg{transform:rotate(180deg);color:var(--accent)}
-.app-select:disabled{background:var(--accent-subtle);color:var(--placeholder);opacity:.65;box-shadow:none}
+.app-select:hover:not(:disabled){border-color:transparent;background:var(--field-hover)}.app-select:focus:not(:disabled),.app-select.expanded:not(:disabled){background:var(--field-bg);border-color:var(--accent-border);box-shadow:none}.app-select.expanded>svg{transform:rotate(180deg);color:var(--accent)}
+.app-select:disabled{background:var(--field-disabled-bg);color:var(--field-disabled-text);border-color:transparent;opacity:1;box-shadow:none}
 .app-select-menu{position:fixed;z-index:110;overflow:auto;padding:5px;background:var(--panel);border:1px solid var(--line);border-radius:9px;box-shadow:0 8px 26px #253a601f,0 2px 6px #253a600a;color:var(--text-secondary);font:400 12px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;overscroll-behavior:contain}
 .app-select-option{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:9px 10px;border-radius:5px;cursor:pointer;min-height:35px}.app-select-option>span{overflow-wrap:anywhere}.app-select-option.active{background:var(--accent-subtle)}.app-select-option.selected{color:var(--accent);font-weight:500}.app-select-option.selected.active{background:var(--accent-subtle)}.app-select-option svg{width:14px;height:14px;flex-shrink:0}
 </style>

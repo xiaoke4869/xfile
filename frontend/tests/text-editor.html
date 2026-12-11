@@ -8,9 +8,11 @@ import { setTransport } from '@wailsio/runtime'
 import { mockSidebar } from './sidebar-fixture.mjs'
 window.webkit={messageHandlers:{external:{postMessage(){}}}}
 const entry=(path,dir=false,link=false)=>({path,name:path.split('/').pop(),dir,link,size:10,modified:0})
-const entries=[entry('/text/已有文件.txt'),entry('/text/other.md'),entry('/text/binary.txt'),entry('/text/folder',true),entry('/text/link.txt',false,true),entry('/text/empty',true),entry('/text/folder/nested.TXT')]
+const entries=[entry('/text/已有文件.txt'),entry('/text/other.md'),entry('/text/binary.txt'),entry('/text/icon.png'),entry('/text/archive.zip'),entry('/text/text.png'),entry('/text/folder',true),entry('/text/link.txt',false,true),entry('/text/empty',true),entry('/text/folder/nested.TXT')]
 const files=new Map([['/text/已有文件.txt',{path:'/text/已有文件.txt',content:'原内容\n第二行',version:'1'}],['/text/other.md',{path:'/text/other.md',content:'# Markdown',version:'md'}],['/text/folder/nested.TXT',{path:'/text/folder/nested.TXT',content:'子目录文本',version:'2'}]])
 const calls=[],unhandled=[]
+files.set('/text/text.png',{path:'/text/text.png',content:'实际是纯文本',version:'png-text'})
+let holdProbe=false,probes=[]
 let sequence=2,hold=false,pending,fail='',systemFail=''
 addEventListener('unhandledrejection',event=>unhandled.push(String(event.reason)))
 setTransport({async call(object,method,windowName,request){
@@ -23,8 +25,9 @@ setTransport({async call(object,method,windowName,request){
  if(name==='List')return entries.filter(e=>e.path.slice(0,e.path.lastIndexOf('/'))===args[0])
  if(name==='OpenFile'){if(systemFail)throw new Error(systemFail);return}
  if(name==='ReadTextFile'||name==='ReadTextFileForOpen'){
+  if(name==='ReadTextFileForOpen'&&holdProbe)await new Promise(resolve=>probes.push(resolve))
   if(fail)throw new Error(fail)
-  if(args[0]==='/text/binary.txt'){if(name==='ReadTextFileForOpen')return null;throw new Error('仅支持 UTF-8 纯文本')}
+  if(['/text/binary.txt','/text/icon.png','/text/archive.zip'].includes(args[0])){if(name==='ReadTextFileForOpen')return null;throw new Error('仅支持 UTF-8 纯文本')}
   const file=files.get(args[0]);if(!file)throw new Error('文件不存在');return {...file}
  }
  if(name==='CreateTextFile'||name==='SaveTextFileNamed'){
@@ -49,5 +52,5 @@ setTransport({async call(object,method,windowName,request){
 }})
 await (await import('../src/main.ts')).ready
 const state=document.querySelector('#app').__vue_app__._instance.setupState
-window.textFixture={state,entries,files,calls,unhandled,setFail(value){fail=value},setSystemFail(value){systemFail=value},hold(){hold=true},release(){hold=false;pending?.();pending=undefined}}
+window.textFixture={state,entries,files,calls,unhandled,setFail(value){fail=value},setSystemFail(value){systemFail=value},holdProbe(){holdProbe=true},releaseProbes(){holdProbe=false;probes.splice(0).forEach(resolve=>resolve())},hold(){hold=true},release(){hold=false;pending?.();pending=undefined}}
 </script></body></html>

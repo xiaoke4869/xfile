@@ -1,6 +1,6 @@
-export default async function run(page){
+export default async function run(page,origin='http://127.0.0.1:5173'){
  const assert=(value,message)=>{if(!value)throw new Error(message)},checks=[]
- const fresh=async()=>{await page.goto('http://127.0.0.1:5173/tests/archive.html?feature=archive');await page.getByRole('button',{name:'执行归档',exact:true}).waitFor();await page.waitForFunction(()=>document.querySelector('.archive-page .merge-footer .primary')?.disabled===false)}
+ const fresh=async()=>{await page.goto(origin+'/tests/archive.html?feature=archive');await page.getByRole('button',{name:'执行归档',exact:true}).waitFor();await page.waitForFunction(()=>document.querySelector('.archive-page .merge-footer .primary')?.disabled===false)}
  const pageRoot=()=>page.locator('.archive-page'),target=()=>page.getByRole('textbox',{name:'归档目标目录',exact:true}),execute=()=>page.getByRole('button',{name:'执行归档',exact:true})
  const ready=()=>page.waitForFunction(()=>document.querySelector('.archive-page .merge-footer .primary')?.disabled===false)
  const select=async(label,option)=>{await page.getByRole('combobox',{name:label,exact:true}).click();await page.getByRole('option',{name:option,exact:true}).click();await ready()}
@@ -24,8 +24,8 @@ export default async function run(page){
  await execute().click();assert(await starts()===0,'确认前执行了归档')
  await page.getByRole('button',{name:'返回调整',exact:true}).click();assert(await starts()===0,'取消确认执行了归档')
  checks.push('功能菜单、左右布局、规则组合、隐藏/递归开关、目录选择、明细与确认取消')
- await target().fill('/archive/conflict');await page.getByRole('alert').filter({hasText:'归档目录被文件占用'}).waitFor();assert(await execute().isDisabled(),'冲突允许执行')
- await target().fill('/archive/slow');await page.waitForTimeout(350)
+ await target().fill('/archive/conflict');await target().press('Tab');await page.getByRole('alert').filter({hasText:'归档目录被文件占用'}).waitFor();assert(await execute().isDisabled(),'冲突允许执行')
+ await target().fill('/archive/slow');await target().press('Tab');await page.waitForTimeout(350)
  await page.reload()
  await ready();await page.waitForTimeout(1500)
  assert(!(await pageRoot().textContent()).includes('过期响应')&&!(await execute().isDisabled()),'旧响应覆盖新预览')
@@ -36,7 +36,7 @@ export default async function run(page){
  await page.evaluate(()=>archiveFixture.mode='success');await execute().click();await page.getByRole('button',{name:'确认归档',exact:true}).click()
  await page.getByRole('button',{name:'取消归档',exact:true}).waitFor()
  assert(await target().isDisabled(),'运行时配置未禁用')
- assert(await pageRoot().getByRole('button',{name:'打开文件浏览',exact:true}).isDisabled(),'运行时可返回')
+ assert(await pageRoot().getByRole('button',{name:'更换来源目录',exact:true}).isDisabled(),'运行时仍可更换来源目录')
  assert(await page.getByRole('button',{name:'任务与日志',exact:true}).count()===0,'独立功能窗口显示了主窗口导航')
  await pageRoot().getByRole('status').filter({hasText:'已完成 · 1 / 1'}).waitFor()
  assert(await starts()===2,'成功重复提交')

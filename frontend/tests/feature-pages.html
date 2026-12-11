@@ -6,7 +6,7 @@ window.webkit={messageHandlers:{external:{postMessage(){}}}}
 const calls=[],unhandled=[],longPath='/feature/'+('很长的目录名称'.repeat(35))
 const entry=path=>({path,name:path.split('/').pop(),dir:true,link:false,size:0,modified:0})
 const directories=['/','/feature','/feature/a','/feature/b','/feature/target','/feature/denied',longPath]
-window.featureFixture={calls,unhandled,longPath}
+window.featureFixture={calls,unhandled,longPath,directoryText:null,skippedDirectories:[],folderError:'',folderRows:null,holdFolders:false,pendingFolders:[],holdExport:false,pendingExports:[],exportError:'',cancelExport:false}
 addEventListener('unhandledrejection',event=>unhandled.push(String(event.reason)))
 setTransport({async call(object,method,windowName,request){
  if(object!==0)return
@@ -26,11 +26,38 @@ setTransport({async call(object,method,windowName,request){
  if(name==='PreviewArchiveWithRevision')return {id:JSON.stringify(args[0]),config:args[0],files:[],existing:[],excluded:[],issues:[],bytes:0,renamed:0}
  if(name==='Preview')return {id:'preview',revision:args[1],config:args[0],files:[],groups:[],existing:[],issues:[],excluded:[],bytes:0,groupCount:0,fileCount:0,existingCount:0,renamedCount:0}
  if(name==='PreviewTextDirectories')return {id:'text-preview',directory:args[0],items:[{path:args[0]+'/new',relative:'new',line:1,depth:0,existing:false,error:''}],issues:[],create:1,existing:0}
+ if(name==='DirectoryPreview'&&!args[2]){
+  const f=window.featureFixture
+  if(f.folderError)throw new Error(f.folderError)
+  const skippedDirectories=structuredClone(f.skippedDirectories)
+  const text=f.directoryText??(args[0]+(args[1]?'\n├── .secret\n├── .private\n│   └── child.txt':'')+'\n└── example.txt\n')
+  if(args[1])await new Promise(resolve=>setTimeout(resolve,150))
+  return {text,entries:[],skippedDirectories,limited:text.endsWith('\n\n（已达 10000 项上限，已停止扫描）\n')}
+ }
  if(name==='DirectoryText'){
+  if(window.featureFixture.directoryText!==null)return window.featureFixture.directoryText
   if(args[1])await new Promise(resolve=>setTimeout(resolve,150))
   return args[0]+(args[1]?'\n├── .secret\n├── .private\n│   └── child.txt':'')+'\n└── example.txt\n'
  }
  if(name==='ExportDirectoryText')return '/feature/目录结构.txt'
+ if(name==='DirectoryPreview'&&args[2]){
+  const f=window.featureFixture,rows=f.folderRows||[{name:'说明.txt',relative:'说明.txt',size:'512 B'},{name:'设计',relative:'设计',size:'120 MB'},{name:'原图',relative:'设计/原图',size:'100 MB'},{name:'封面.png',relative:'设计/原图/封面.png',size:'100 MB'},{name:'设计稿.psd',relative:'设计/设计稿.psd',size:'20 MB'},{name:'素材',relative:'素材',size:'1.0 GB'},{name:'原图',relative:'素材/原图',size:'1.0 GB'},{name:'视频.mov',relative:'素材/原图/视频.mov',size:'1.0 GB'},{name:'空目录',relative:'空目录',size:'0 B'},{name:'空文件.txt',relative:'空文件.txt',size:'0 B'}]
+  const recursive=args[3]?.recursive!==false
+  const result=(args[1]?[...rows,{name:'.缓存',relative:'.缓存',size:'256 KB'},{name:'预览.dat',relative:'.缓存/预览.dat',size:'256 KB'},{name:'.配置',relative:'.配置',size:'12 B'}]:structuredClone(rows)).filter(row=>recursive||!row.relative.includes('/')).map(row=>{
+   const folder=!row.name.includes('.')||['.缓存','.private'].includes(row.name),parent=row.relative.includes('/')?row.relative.slice(0,row.relative.lastIndexOf('/')):''
+   return {...row,type:folder?'文件夹':'文件',extension:folder||row.name.lastIndexOf('.')<=0?'':row.name.split('.').pop().toLowerCase(),created:'2026-12-01 09:30:00',modified:'2026-12-08 14:20:00',absolute:args[0]+'/'+row.relative,parent,depth:row.relative.split('/').length,bytes:folder&&!recursive?'':row.size==='0 B'?'0':'512',size:folder&&!recursive?'未统计':row.size}
+  })
+  const skippedDirectories=structuredClone(f.skippedDirectories)
+  if(f.holdFolders)await new Promise(resolve=>f.pendingFolders.push(resolve))
+  if(f.folderError)throw new Error(f.folderError)
+  return {text:'',entries:result,skippedDirectories,limited:result.length>=10000}
+ }
+ if(name==='ExportDirectoryCSV'){
+  const f=window.featureFixture
+  if(f.holdExport)await new Promise(resolve=>f.pendingExports.push(resolve))
+  if(f.exportError)throw new Error(f.exportError)
+  return f.cancelExport?'':'/feature/目录结构.csv'
+ }
  throw new Error('此检查不允许写入或调用其他接口：'+name)
 }})
 await (await import('../src/main.ts')).ready

@@ -39,7 +39,7 @@ try{
  toggle.click();await nextTick();await state.sidebarWrites
  assert(state.sidebarHidden&&getComputedStyle(document.querySelector('.sidebar')).display==='none','侧栏未隐藏')
  assert(document.querySelector('main').getBoundingClientRect().left===0,'隐藏后主内容未铺满')
- assert(toggle.getAttribute('aria-expanded')==='false'&&toggle.getAttribute('aria-label')==='显示侧边栏'&&toggle.getBoundingClientRect().left===toggleLeft,'隐藏后按钮状态或位置错误')
+ assert(toggle.getAttribute('aria-expanded')==='false'&&toggle.getAttribute('aria-label')==='显示侧边栏'&&toggle.closest('.browser-toolbar')&&toggle.getBoundingClientRect().left<toggleLeft,'隐藏后按钮状态或位置错误')
  assert(state.savedSidebar.hidden&&document.activeElement===toggle,'隐藏状态未保存或按钮丢失焦点')
  toggle.click();await nextTick()
  assert(!state.sidebarHidden&&state.sidebarWidth===expandedWidth&&toggle.getAttribute('aria-expanded')==='true','侧栏恢复宽度或状态错误')

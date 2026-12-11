@@ -1,0 +1,54 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><title>内置选择器交互检查</title></head><body><div id="app"></div>
+<script type="module">
+import {createApp,h,nextTick,ref} from 'vue'
+import {setTransport} from '@wailsio/runtime'
+import '../src/style.css'
+window.webkit={messageHandlers:{external:{postMessage(){}}}}
+const entry=(path,dir=true,link=false)=>({path,name:path.replace(/[\\/]+$/,'').split(/[\\/]/).pop()||'/',dir,link,size:1024,modified:0})
+const paths=['/pick'];for(let i=1;i<=12;i++)paths.push(paths.at(-1)+'/层级'+i)
+const directories={'/':[entry('/pick')],'/pick':[entry(paths[1]),entry('/pick/other'),entry('/pick/source'),entry('/pick/denied'),entry('/pick/file.txt',false),entry('/pick/.hidden'),entry('/pick/link',true,true)],'/pick/other':[], '/pick/source':[entry('/pick/source/child')], '/pick/source/child':[], '/pick/denied':[], '/pick/.hidden':[], '/only/child':[], 'C:\\':[entry('C:\\Work')], 'C:\\Work':[entry('C:\\Work\\子目录'),entry('C:\\Work\\file.txt',false)], 'C:\\Work\\子目录':[], '\\\\server\\share\\':[entry('\\\\server\\share\\资料')], '\\\\server\\share\\资料':[]}
+for(let i=1;i<paths.length;i++)directories[paths[i]]=[...(i<12?[entry(paths[i+1])]:[]),entry(paths[i]+'/参考资料'),entry(paths[i]+'/交付稿.txt',false)]
+for(const path of paths.slice(1))directories[path+'/参考资料']=[]
+const normalize=p=>p.replace(/^~(?=\/|$)/,'/pick').replace(/[\\/]+$/,'').replace(/\\/g,'/').toLowerCase()||'/'
+const canonical=p=>Object.keys(directories).find(path=>normalize(path)===normalize(p))
+const calls=[],unhandled=[],pending=[]
+const platform=new URLSearchParams(location.search).get('platform')||''
+const disks=platform==='windows'?[{name:'Windows (C:)',path:'C:\\'},{name:'工作资料 (D:)',path:'D:\\'},{name:'本地磁盘 (E:)',path:'E:\\'}]:[{name:'Macintosh HD',path:'/'},{name:'工作资料',path:'/Volumes/工作资料'},{name:'USB',path:'/Volumes/USB',diskImage:true}]
+for(const disk of disks)if(!directories[disk.path])directories[disk.path]=[]
+directories['D:\\']=[entry('D:\\资料'),entry('D:\\report.txt',false)];directories['D:\\资料']=[]
+const fixture=window.pickerFixture={paths,calls,unhandled,pending,directories,platform,disks,disksError:'',details:Object.fromEntries(disks.map(disk=>[disk.path,{...disk,capacityKnown:true,totalBytes:512*1024**3,freeBytes:128*1024**3}])),detailErrors:new Set(),denied:new Set(['/pick/denied']),mode:ref('directory'),purpose:ref('select'),multiple:ref(false),result:null,failFavorites:'',favorites:[{path:'/pick/other',dir:true},{path:'/pick/file.txt',dir:false},{path:'/pick/other/',dir:true},{path:'/missing',dir:true}],holds:new Set(),
+ release(method,target){for(const item of pending.filter(item=>item.method===method&&(!target||item.target===target)))item.resolve();this.holds.delete(method+':'+(target||''))},
+}
+addEventListener('unhandledrejection',event=>unhandled.push(String(event.reason)))
+setTransport({async call(object,method,windowName,request){
+ if(object!==0)return
+ const name=request.methodName.split('.').pop(),target=request.args[0];calls.push({name,target})
+ if(name==='RecordSystemLog')return
+ const favoriteSnapshot=structuredClone(fixture.favorites)
+ const diskSnapshot=structuredClone(fixture.disks),detailSnapshot=structuredClone(fixture.details[target]),detailFailed=fixture.detailErrors.has(target)
+ if(fixture.holds.has(name+':'+(target||'')))await new Promise(resolve=>pending.push({method:name,target,resolve}))
+ if(name==='Home')return {home:'/pick',locations:[{name:'个人目录',path:'/pick'},{name:'其他目录',path:'/pick/other'}],platform:fixture.platform}
+ if(name==='LocalDisks'){if(fixture.disksError)throw new Error(fixture.disksError);return diskSnapshot}
+ if(name==='LocalDisk'){if(detailFailed)throw new Error('容量读取失败');return detailSnapshot}
+ if(name==='LoadSidebar'){if(fixture.failFavorites)throw new Error(fixture.failFavorites);return {version:1,width:220,hidden:false,favorites:favoriteSnapshot}}
+ if(name==='EntryInfo'){
+  const path=canonical(target)
+  if(path)return entry(path)
+  const file=Object.values(directories).flat().find(item=>normalize(item.path)===normalize(target))
+  if(file)return {...file}
+  throw new Error('目录不存在')
+ }
+ if(name==='List'){
+  if(fixture.denied.has(target))throw new Error('没有读取权限')
+  const path=canonical(target);if(path)return structuredClone(directories[path])
+  throw new Error('目录不存在')
+ }
+ throw new Error('选择器不允许调用写入接口：'+name)
+}})
+const {default:Picker}=await import('../src/components/MoveDirectoryPicker.vue')
+const picker=ref()
+createApp({setup:()=>()=>h(Picker,{ref:picker,mode:fixture.mode.value,purpose:fixture.purpose.value,multiple:fixture.multiple.value,onSelect:(path,sources)=>fixture.result={path,sources},'onSelect-many':paths=>fixture.result={paths}})}).mount('#app')
+fixture.open=async(initial='/pick',mode='directory',sources=[],purpose='select')=>{fixture.mode.value=mode;fixture.purpose.value=purpose;fixture.result=null;await nextTick();await picker.value.open(initial,sources)}
+fixture.cancel=()=>picker.value.cancel()
+await fixture.open(platform==='windows'?'C:\\Work':'/pick')
+</script></body></html>

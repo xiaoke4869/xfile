@@ -24,6 +24,9 @@ func TestArchiveStartRejectsScanLimitBeforeMoving(t *testing.T) {
 	}
 	s := &FileService{tasksPath: filepath.Join(root, "logs")}
 	c := core.ArchiveConfig{Source: source, Target: filepath.Join(root, "target"), Primary: "size", DateGranularity: "month", Duplicate: "suffix", Recursive: true}
+	if err := os.Mkdir(c.Target, 0755); err != nil {
+		t.Fatal(err)
+	}
 	p, err := s.PreviewArchiveWithRevision(context.Background(), c, 1)
 	if err != nil {
 		t.Fatal(err)
@@ -42,10 +45,11 @@ func TestArchiveStartRejectsScanLimitBeforeMoving(t *testing.T) {
 	if b, err := os.ReadFile(file); err != nil || string(b) != "keep" {
 		t.Fatal("preflight modified source", err)
 	}
-	for _, path := range []string{c.Target, s.tasksPath} {
-		if _, err = os.Stat(path); !os.IsNotExist(err) {
-			t.Fatal("preflight created target or logs", path, err)
-		}
+	if entries, err := os.ReadDir(c.Target); err != nil || len(entries) != 0 {
+		t.Fatal("preflight changed target", err)
+	}
+	if _, err = os.Stat(s.tasksPath); !os.IsNotExist(err) {
+		t.Fatal("preflight created logs", err)
 	}
 }
 

@@ -9,24 +9,29 @@ import FileIcon from './FileIcon.vue'
 import AppSelect from './AppSelect.vue'
 import MoveDirectoryPicker from './MoveDirectoryPicker.vue'
 import DirectoryCard from './DirectoryCard.vue'
+import {useDirectoryValidation} from '../directory-validation'
 import FeatureHeader from './FeatureHeader.vue'
 
 const props=defineProps<{running:boolean;active:boolean}>()
 const emit=defineEmits<{busy:[value:boolean];changed:[];back:[]}>()
 const picker=ref<InstanceType<typeof MoveDirectoryPicker>>(),input=ref<HTMLTextAreaElement>()
 const directory=ref(''),format=ref<'paths'|'tabs'>('paths'),text=ref(''),loading=ref(false),working=ref(false)
+const directories=useDirectoryValidation(()=>({directory:directory.value}))
+function commitDirectory(){void directories.commit('directory').then(valid=>{if(valid)schedule()})}
 const error=ref(''),preview=ref<DirectoryCreationPlan>(),result=ref<OperationResult>()
 let revision=0,timer:ReturnType<typeof setTimeout>|undefined
 const options=[{value:'paths' as const,label:'路径列表（每行一个相对路径）'},{value:'tabs' as const,label:'Tab 缩进（每行一个目录名称）'}]
-const canCreate=computed(()=>!props.running&&!working.value&&!loading.value&&!error.value&&!result.value&&!!preview.value?.create&&!preview.value.issues.length)
+const canCreate=computed(()=>directories.valid&&!props.running&&!working.value&&!loading.value&&!error.value&&!result.value&&!!preview.value?.create&&!preview.value.issues.length)
 const placeholder=computed(()=>format.value==='paths'?'项目甲/01_需求资料\n项目甲/02_原始素材/图片':'项目甲\n\t01_需求资料\n\t02_原始素材\n\t\t图片')
 function invalidate(){clearTimeout(timer);revision++;loading.value=false;preview.value=undefined}
 function schedule(){
  invalidate();error.value='';result.value=undefined
- if(!props.active||props.running||working.value||!text.value.trim())return
+ if(!props.active||props.running||working.value)return
+ if(!text.value.trim()){void directories.validate();return}
  loading.value=true
  const id=revision,args=[directory.value,text.value,format.value]
  timer=setTimeout(async()=>{
+  if(!await directories.validate()||id!==revision){if(id===revision)loading.value=false;return}
   try{const data=await api<DirectoryCreationPlan>('PreviewTextDirectories',...args);if(id===revision)preview.value=data}
   catch(e){if(id===revision)error.value=friendlyError(e)}
   finally{if(id===revision)loading.value=false}
@@ -61,6 +66,8 @@ function tabKey(event:KeyboardEvent){
 }
 async function create(){
  if(!canCreate.value||!preview.value)return
+ if(!await directories.validate(true)){invalidate();return}
+ if(!canCreate.value||!preview.value)return
  const plan=preview.value
  working.value=true;emit('busy',true);error.value=''
  try{
@@ -81,9 +88,9 @@ onUnmounted(invalidate)
   <div class="merge-workspace">
    <section v-scrollbars class="config-panel directory-input" aria-label="目录创建配置">
     <fieldset :disabled="working">
-     <div class="form-section"><h2>创建位置</h2><DirectoryCard :path="directory" label="选择目录" :disabled="working" @choose="picker?.open(directory)"/></div>
+     <div class="form-section"><h2>创建位置</h2><DirectoryCard v-model:path="directory" input-label="创建位置" label="选择目录" :error="directories.errors.directory" :pending="directories.pending.directory" :disabled="working" @edit="directories.edit('directory')" @commit="commitDirectory" @choose="picker?.open(directory)"/></div>
      <div class="form-section"><h2>输入格式</h2><label class="form-label">目录文本格式<AppSelect v-model="format" :options="options" :disabled="working" aria-label="目录文本格式"/></label></div>
-     <div class="form-section directory-text-section"><label for="directory-text-input">目录文本</label><textarea id="directory-text-input" ref="input" v-model="text" :disabled="working" :placeholder="placeholder" spellcheck="false" @keydown="tabKey"></textarea><p>{{format==='paths'?'每行一个相对路径，用 / 分隔层级。':'行首每个 Tab 表示一层，Shift+Tab 取消缩进；使用鼠标离开输入区。'}}所有名称均创建为目录；已有目录保留。</p></div>
+     <div class="form-section directory-text-section directory-group-continuation"><label for="directory-text-input">目录文本</label><textarea id="directory-text-input" ref="input" v-model="text" :disabled="working" :placeholder="placeholder" spellcheck="false" @keydown="tabKey"></textarea><p>{{format==='paths'?'每行一个相对路径，用 / 分隔层级。':'行首每个 Tab 表示一层，Shift+Tab 取消缩进；使用鼠标离开输入区。'}}所有名称均创建为目录；已有目录保留。</p></div>
     </fieldset>
    </section>
    <section class="preview-panel directory-preview" aria-label="目录创建预览" :aria-busy="loading">
@@ -104,7 +111,10 @@ onUnmounted(invalidate)
 
 <style scoped>
 .text-directories-page{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}
-.directory-input fieldset{display:flex;flex-direction:column;min-height:100%}.directory-text-section{display:flex;flex-direction:column;flex:1;gap:12px}.directory-text-section>label{font-size:13px;font-weight:650}.directory-text-section textarea{resize:vertical;min-height:220px;flex:1;width:100%;border:1px solid var(--line);border-radius:6px;padding:10px;font:12px/1.8 ui-monospace,SFMono-Regular,Menlo,monospace;tab-size:4;white-space:pre;overflow:auto;background:var(--panel);color:inherit}.directory-text-section p{font-size:11px;line-height:1.7;color:var(--muted)}
+.directory-input fieldset{display:flex;flex-direction:column;min-height:100%}.directory-text-section{display:flex;flex-direction:column;flex:1;gap:12px}.directory-text-section>label{font-size:13px;font-weight:650}.directory-text-section textarea{resize:vertical;min-height:220px;flex:1;width:100%;border:1px solid transparent;border-radius:5px;padding:10px;font:13px/1.8 ui-monospace,SFMono-Regular,Menlo,monospace;tab-size:4;white-space:pre;overflow:auto;background:var(--field-bg);color:inherit}.directory-text-section p{font-size:11px;line-height:1.7;color:var(--muted)}
 .preview-tabs>span:first-child{font-size:11px;padding:11px 0;border-bottom:2px solid var(--muted);color:var(--accent)}.directory-preview-scroll{padding:8px 0}.directory-preview-row{display:flex;align-items:center;gap:8px;min-width:max-content;padding:8px 22px;font-size:12px}.directory-preview-row :deep(svg){width:20px;height:20px;flex-shrink:0}.directory-conflict,.directory-conflict small{color:var(--danger)}
 .directory-errors{display:block;max-height:150px;overflow:auto;flex-shrink:0}.directory-results{max-height:150px;overflow:auto;padding:14px 22px;border-bottom:1px solid var(--line);background:var(--success-bg);font-size:12px;flex-shrink:0}.directory-results p{color:var(--danger);overflow-wrap:anywhere}.directory-errors p,.directory-results p{margin:4px 0}
+.directory-text-section textarea:not(:disabled):hover{background:var(--field-hover)}
+.directory-text-section textarea:focus{border-color:var(--accent-border);background:var(--field-bg)}
+.directory-text-section textarea:disabled{background:var(--field-disabled-bg);color:var(--field-disabled-text)}
 </style>

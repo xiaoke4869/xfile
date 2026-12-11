@@ -19,11 +19,14 @@ setTransport({async call(object,method,windowName,request){
  const sidebar=mockSidebar(request);if(sidebar)return sidebar.value
  if(request.methodName?.endsWith('.RecordSystemLog'))return
  const name=request.methodName.split('.').pop(),path=request.args[0];calls.push({name,path})
- if(name==='Home')return {home:'/context',locations:[]}
+ if(name==='Home')return {home:'/context',locations:[],platform:'darwin'}
+ if(name==='LocalDisks')return []
  if(name==='Tasks')return []
+ if(name==='FileClipboard')return {paths:[],cut:false}
  if(name==='List'){if(path===denied.path)throw new Error('没有读取权限');return listing[path]||[]}
  if(name==='ReadTextFileForOpen')return null
  if(name==='OpenFile'){if(failOpen)throw new Error('默认应用无法打开');opened.push(path);return}
+ if(name==='OpenContainingDirectory'||name==='RevealInFileManager')return
  throw new Error('不应调用：'+name)
 }})
 await (await import('../src/main.ts')).ready
@@ -34,7 +37,7 @@ const row=path=>[...document.querySelectorAll('tbody tr')].find(r=>r.querySelect
 const menu=()=>document.querySelector('.file-context-menu')
 const action=label=>[...document.querySelectorAll('.file-context-menu button')].find(b=>b.textContent.trim()===label)
 const context=async(path)=>{(path?row(path):document.querySelector('.file-panel')).dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:innerWidth-4,clientY:innerHeight-4}));await flush()}
-const systemOpen=async()=>{action('打开').click();await flush();assert(!action('打开方式')&&action('内置文本编辑器')&&action('系统默认应用'),'打开子菜单层级错误');action('系统默认应用').click();await flush()}
+const systemOpen=async()=>{action('打开').click();await flush();assert(!action('打开方式')&&!action('内置文本编辑器')&&action('系统默认应用'),'非文本打开子菜单层级错误');action('系统默认应用').click();await flush()}
 const close=async()=>{menu()?.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await flush()}
 try{
  await flush();await context(folder.path)
@@ -48,6 +51,18 @@ try{
  assert(state.path==='/context','右键进入不能后退')
  await context(file.path)
  assert(menu().querySelector('button')===action('打开')&&!action('进入'),'文件菜单首项不是打开')
+ assert(state.selected.length===0&&action('[系统]打开文件所在目录')&&action('在访达中查看'),'右键未选项目改写了选择或缺少系统文件管理器入口')
+ assert(menu().querySelector('.context-caption').textContent==='当前项目'&&getComputedStyle(menu()).backdropFilter.includes('blur'),'菜单目标标题或毛玻璃效果缺失')
+ action('在访达中查看').click();await flush()
+ assert(calls.some(call=>call.name==='RevealInFileManager'&&call.path===file.path),'访达没有收到定位项目路径')
+ await context(file.path)
+ row(file.path).dispatchEvent(new PointerEvent('pointerleave',{bubbles:false}));await flush()
+ assert(!row(file.path).classList.contains('hovered'),'鼠标移出后仍保留临时行状态')
+ row(file.path).dispatchEvent(new PointerEvent('pointerenter',{bubbles:false}));await flush()
+ assert(row(file.path).classList.contains('hovered')&&state.selected.length===0,'悬停未显示临时行状态或改写实际选择')
+ action('[系统]打开文件所在目录').click();await flush()
+ assert(calls.some(call=>call.name==='OpenContainingDirectory'&&call.path===file.path),'系统文件管理器没有收到右键项目路径')
+ await context(file.path)
  const initialCenter=state.centerRevision
  await systemOpen()
  assert(opened.at(-1)===file.path&&state.path==='/context'&&!menu(),'文件打开路径改变或误导航')
@@ -65,14 +80,14 @@ try{
  await close();state.selected=[folder,denied];await flush();await context(folder.path)
  assert(!action('进入')&&!action('打开'),'多目录显示了进入')
  await close();await context(file.path)
- assert(state.selected.length===1&&action('打开'),'右键未选项目未切换为单项')
+ assert(state.selected.length===2&&action('打开'),'右键未选项目改写了原选择')
  await close();await context()
  assert(!action('进入')&&!action('打开')&&state.selected.length===0,'空白菜单显示入口或保留选择')
  await close();await context(link.path)
  assert(!menu(),'链接仍可打开右键菜单')
  await context(file.path)
  menu().dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));await flush()
- assert(document.activeElement===action('显示简介'),'菜单方向键未聚焦显示简介')
+ assert(document.activeElement===action('[系统]打开文件所在目录'),'菜单方向键未聚焦下一项')
  menu().dispatchEvent(new KeyboardEvent('keydown',{key:'Home',bubbles:true}));await flush()
  assert(document.activeElement===action('打开'),'Home 无法返回首项')
  await close();failOpen=true;await context(file.path);await systemOpen()
@@ -86,7 +101,8 @@ try{
  assert(opened.at(-1)===file.path,'双击文件打开回归')
  row(folder.path).dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));await flush()
  assert(state.path===folder.path,'双击目录进入回归')
- assert(calls.every(c=>['Home','Tasks','List','ReadTextFileForOpen','OpenFile'].includes(c.name))&&!state.tasks.length,'进入/打开调用了写入接口')
+ window.contextOpenCalls=calls
+ assert(calls.every(c=>['Home','LocalDisks','Tasks','FileClipboard','List','ReadTextFileForOpen','OpenFile','OpenContainingDirectory','RevealInFileManager'].includes(c.name))&&!state.tasks.length,'进入/打开调用了写入接口')
  window.contextOpenResult={passed:true,opened:opened.length}
  document.title='PASS · 右键进入与打开检查'
 }catch(error){window.contextOpenResult={passed:false,error:String(error)};document.title='FAIL · '+error.message;console.error(error)}

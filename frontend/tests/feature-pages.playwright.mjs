@@ -14,34 +14,41 @@ export default async function(page,origin='http://127.0.0.1:5173'){
  }
  async function selectPath(path,confirm=true){
   const field=picker().getByRole('textbox',{name:'目标选择路径',exact:true})
+  if(!(await field.isVisible()))await picker().getByRole('button',{name:'编辑路径',exact:true}).click()
   await field.fill(path);await field.press('Enter')
-  await picker().getByRole('button',{name:'选择此目录',exact:true}).waitFor()
-  if(confirm){await picker().getByRole('button',{name:'选择此目录',exact:true}).click();await frame()}
+  await picker().locator('.picker-content[aria-busy="false"]').waitFor()
+  if(confirm){const multiple=picker().getByRole('button',{name:/^添加 \d+ 个目录$/});if(await multiple.count()){await picker().getByRole('checkbox',{name:'添加目录 '+path.split('/').pop(),exact:true}).check();await multiple.click()}else await picker().getByRole('button',{name:'选择此目录',exact:true}).click();await frame()}
  }
  for(const name of names){
   await page.setViewportSize({width:1000,height:680});await open(name)
   assert(!(await root().innerText()).includes('预览阶段不修改文件'),'残留预览文案：'+name)
-  assert((await card().locator('.directory-card-path').textContent()).trim()==='/feature','目录卡片未使用初始来源：'+name)
+  assert((await card().locator('.directory-card-row input').inputValue()).trim()==='/feature','目录卡片未使用初始来源：'+name)
   const choose=card().getByRole('button').first()
   assert((await choose.textContent()).trim()===''&&await choose.getAttribute('title'),'更换按钮应仅显示图标并保留说明：'+name)
   const row=await card().locator('.directory-card-row').evaluate(el=>{const [path,actions]=el.children;return {path:path.getBoundingClientRect().right,actions:actions.getBoundingClientRect().left}})
   assert(row.path<=row.actions,'更换图标未放在路径右侧：'+name)
   if(name==='归并目录')await page.getByRole('spinbutton',{name:'查找相对深度',exact:true}).fill('3')
+  await page.evaluate(()=>{window.sidebarFixture.saved={version:1,width:220,hidden:false,favorites:[{path:'/feature/b',dir:true},{path:'/feature/example.txt',dir:false}]}})
   await card().getByRole('button').first().click()
+  await picker().getByRole('button',{name:'收藏目录 /feature/b',exact:true}).waitFor()
+  assert(await picker().locator('.picker-favorites>button').count()===1,'独立功能窗口未复用目录收藏或未过滤文件')
   assert(await picker().getByRole('heading',{name:'选择目录',exact:true}).count()===1,'未使用统一目录选择器')
   await selectPath('/feature/b',false)
   await picker().getByRole('button',{name:'取消',exact:true}).click()
-  assert((await card().locator('.directory-card-path').textContent()).trim()==='/feature','取消选择修改了配置')
+  assert((await card().locator('.directory-card-row input').inputValue()).trim()==='/feature','取消选择修改了配置')
   await card().getByRole('button').first().click()
   await selectPath('/feature/denied',false)
   await picker().getByRole('alert').filter({hasText:'没有读取权限'}).waitFor()
   assert(await picker().getByRole('button',{name:'选择此目录',exact:true}).isDisabled(),'读取失败仍可确认')
   await selectPath('/feature/a')
-  assert((await card().locator('.directory-card-path').textContent()).trim()==='/feature/a','更换目录失败：'+name)
+  assert((await card().locator('.directory-card-row input').inputValue()).trim()==='/feature/a','更换目录失败：'+name)
   if(name==='归并目录')assert(await page.getByRole('spinbutton',{name:'查找相对深度',exact:true}).inputValue()==='3','更换丢失查找深度')
   if(name==='按属性归档'){
    const target=page.getByRole('textbox',{name:'归档目标目录',exact:true})
    assert(await target.inputValue()==='/feature/a/归档结果','归档自动目标未跟随来源')
+   await target.focus();await target.press('Tab')
+   await card().getByRole('button').first().click();await selectPath('/feature/b')
+   assert(await target.inputValue()==='/feature/b/归档结果','只聚焦目标便丢失自动跟随')
    await target.fill('/custom/archive')
    await card().getByRole('button').first().click();await selectPath('/feature/b')
    assert(await target.inputValue()==='/custom/archive','归档更换来源覆盖手动目标')
@@ -55,15 +62,18 @@ export default async function(page,origin='http://127.0.0.1:5173'){
   }else if(name==='导出目录结构'){
    await page.waitForFunction(()=>document.querySelector('.structure-text')?.textContent.includes('/feature/a'))
   }
-  if(name==='归并目录'||name==='递归提取文件'){
+  if(name==='归并目录'){
    await page.getByRole('button',{name:'添加',exact:true}).click();await selectPath('/feature/b')
-   assert(await root().locator('.directory-card:visible').count()===2,'未保留多来源')
+   assert(await root().locator('.directory-card:visible').count()===3,'未保留多来源')
    await card().getByRole('button',{name:'更换来源目录',exact:true}).click();await selectPath('/feature/b')
    assert(await page.evaluate(()=>document.querySelector('.merge-page').__vueParentComponent.setupState.config.sources[0].path)==='/feature/a','替换允许重复来源')
    await page.getByRole('button',{name:'添加',exact:true}).click();await selectPath('/feature/b')
-   assert(await root().locator('.directory-card:visible').count()===2,'新增允许重复来源')
-   await root().locator('.directory-card:visible').last().getByRole('button',{name:/移除来源/}).click()
-   assert(await root().locator('.directory-card:visible').count()===1,'不能移除来源')
+   assert(await root().locator('.directory-card:visible').count()===3,'新增允许重复来源')
+   await root().locator('.directory-card:visible').nth(1).getByRole('button',{name:/移除来源/}).click()
+   assert(await root().locator('.directory-card:visible').count()===2,'不能移除来源')
+  }
+  if(name==='归并目录'||name==='递归提取文件'){
+   if(name==='递归提取文件')assert(await page.getByRole('button',{name:'添加',exact:true}).count()===0&&await root().locator('.remove-source').count()===0,'提取仍允许多来源或移除')
    const target=page.getByRole('textbox',{name:'目标目录',exact:true})
    if(name==='递归提取文件')assert((await target.inputValue()).startsWith('/feature/a/result-'),'自动目标未跟随首来源')
    else assert(await target.inputValue()==='/feature/a/归并结果','归并未自动填写并跟随首来源')
@@ -76,8 +86,8 @@ export default async function(page,origin='http://127.0.0.1:5173'){
   }
   const longPath=await page.evaluate(()=>featureFixture.longPath)
   await card().getByRole('button').first().click();await selectPath(longPath)
-  const pathLayout=await card().locator('.directory-card-path').evaluate(el=>({height:el.clientHeight,line:parseFloat(getComputedStyle(el).lineHeight),overflow:el.scrollWidth>el.clientWidth,title:el.title,text:el.textContent}))
-  assert(pathLayout.height>pathLayout.line*2&&!pathLayout.overflow&&pathLayout.title===longPath&&pathLayout.text===longPath,'长路径未完整换行：'+name)
+  const pathLayout=await card().locator('.directory-card-row input').evaluate(el=>({height:el.getBoundingClientRect().height,nowrap:getComputedStyle(el).whiteSpace,ellipsis:getComputedStyle(el).textOverflow,title:el.title,text:el.value}))
+  assert(pathLayout.height===30&&pathLayout.nowrap==='nowrap'&&pathLayout.ellipsis==='ellipsis'&&pathLayout.title===longPath&&pathLayout.text===longPath,'长路径未单行省略或完整保留：'+name)
   for(const width of [1000,1360]){
    await page.setViewportSize({width,height:width===1000?680:880});await frame()
    const layout=await root().evaluate(el=>{
@@ -85,7 +95,7 @@ export default async function(page,origin='http://127.0.0.1:5173'){
     return {left:left.getBoundingClientRect().right,right:right.getBoundingClientRect().left,footer:footer.getBoundingClientRect().bottom,overflow:document.documentElement.scrollWidth>innerWidth,configOverflow:left.scrollWidth>left.clientWidth}
    })
    assert(layout.left<=layout.right+1&&!layout.overflow&&!layout.configOverflow&&layout.footer<= (width===1000?680:880),'小窗口布局溢出：'+name)
-   await root().locator('.preview-heading:visible').getByRole('button',{name:'刷新预览',exact:true}).waitFor()
+   await root().locator('.preview-heading:visible').getByRole('button',{name:name==='导出目录结构'?'刷新':'刷新预览',exact:true}).waitFor()
   }
   const calls=await page.evaluate(()=>featureFixture.calls.map(c=>c.name))
   assert(!calls.some(name=>/^(Start|Create|Export|Transfer|Delete|ChooseDirectory)/.test(name)),'配置或预览触发写入或原生选择器')
@@ -93,7 +103,7 @@ export default async function(page,origin='http://127.0.0.1:5173'){
   assert(await root().locator('.workspace-header > .icon-button').count()===0,'独立窗口标题旁残留首页按钮：'+name)
   checks.push(name+'：命名、共享目录卡片/选择器、更换/取消/错误重试、长路径、小窗口与只读预览')
  }
- for(const name of ['归并目录','递归提取文件']){
+ for(const name of ['归并目录']){
   await open(name)
   const target=page.getByRole('textbox',{name:'目标目录',exact:true})
   assert((await target.inputValue()).startsWith(name==='归并目录'?'/feature/归并结果':'/feature/result-'),'初始目标未自动填写：'+name)
@@ -112,9 +122,9 @@ export default async function(page,origin='http://127.0.0.1:5173'){
   await page.getByRole('button',{name:'添加',exact:true}).click();await selectPath('/feature/b')
   assert(await target.inputValue()===automatic,'重新添加来源未生成目标：'+name)
  }
- checks.push('归并与提取目标：初始默认、首来源移除/重加、手动指定原默认路径、空目标恢复')
+ checks.push('归并目标：初始默认、首来源移除/重加、手动指定原默认路径、空目标恢复；提取只保留单来源')
  await open('导出目录结构')
- const hidden=page.getByRole('checkbox',{name:'显示隐藏文件',exact:true}),text=page.getByLabel('目录结构文本',{exact:true})
+ const hidden=page.getByRole('checkbox',{name:'包含隐藏项',exact:true}),text=page.getByLabel('目录结构文本',{exact:true})
  const save=page.getByRole('button',{name:'保存 TXT',exact:true})
  assert(await root().locator('.workspace-header .help-trigger').count()===0,'导出标题残留问号')
  assert(!(await hidden.isChecked()),'导出默认显示隐藏文件')

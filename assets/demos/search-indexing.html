@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>XFile · 全局搜索索引演示</title>
+<style>
+
+:root{color-scheme:light;--text:#1d1d1f;--secondary:#526178;--muted:#626262;--panel:#fff;--subtle:#fafafa;--surface:#f5f5f5;--hover:#e9e9e9;--line:#dedede;--control:#cfcfcf;--accent:#006bd6;--accent-soft:#edf3ff;--warning:#856424;--warning-bg:#fff7e6;--success:#287157;--danger:#b34545;--canvas:#ededee;--focus:#767676}
+:root[data-theme=dark]{color-scheme:dark;--text:#e8eaed;--secondary:#c0c4cc;--muted:#a6abb4;--panel:#202124;--subtle:#24262a;--surface:#292b30;--hover:#34373d;--line:#41454d;--control:#5a606a;--accent:#71aafa;--accent-soft:#293b55;--warning:#e5be79;--warning-bg:#3b3222;--success:#8acba5;--danger:#f3a5a0;--canvas:#191a1d;--focus:#a6abb4}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--canvas);color:var(--text);font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+button,input,select{font:inherit;color:inherit}button,select{cursor:pointer}
+button{border:1px solid var(--control);background:var(--panel);border-radius:5px;padding:6px 12px;white-space:nowrap}
+button:hover{background:var(--hover)}button:disabled{opacity:.5;cursor:default}
+input,select{background:var(--panel);border:1px solid var(--control);border-radius:5px;padding:6px 9px;min-width:0}
+input:focus,select:focus,button:focus{outline:none}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:1px solid var(--focus);outline-offset:2px}
+h2,p{margin:0}h2{font-size:14px;font-weight:600}.muted{color:var(--muted)}.numbers{font-variant-numeric:tabular-nums}
+.demo-bar{max-width:1080px;margin:22px auto 10px;display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px}
+.demo-bar label{display:flex;align-items:center;gap:6px}.demo-bar select,.demo-bar button{font-size:12px;padding:4px 8px}.demo-label{margin-right:auto}
+.app{max-width:1080px;margin:0 auto 22px;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden;display:flex;flex-direction:column;min-height:660px}
+.toolbar{padding:16px 20px}.search-wrap{position:relative;display:flex;align-items:center;gap:8px;min-width:0;border:1px solid var(--control);border-radius:6px;padding:0 7px 0 35px;height:40px}
+.search-wrap:before{content:"";position:absolute;left:13px;top:11px;width:11px;height:11px;border:1.5px solid var(--muted);border-radius:50%}
+.search-wrap:after{content:"";position:absolute;left:24px;top:23px;width:6px;height:1.5px;background:var(--muted);transform:rotate(45deg)}
+.search-wrap input{flex:1;min-width:0;border:0;background:transparent;padding:8px 0;height:36px;outline-offset:-1px}
+.filter-toggle{border:0;background:transparent;color:var(--muted);padding:4px 8px;font-size:12px;display:flex;gap:5px;align-items:center}
+.filter-toggle[aria-expanded=true]{background:var(--surface);color:var(--text)}
+.filter-toggle[data-active=true]{color:var(--text)}.filter-count{background:var(--hover);border-radius:3px;min-width:16px;padding:0 3px;font-size:11px}
+.filter-toggle .chevron{font-size:10px;display:inline-block;transform:rotate(0)}.filter-toggle[aria-expanded=true] .chevron{transform:rotate(180deg)}
+.filters{margin:0 20px 14px;padding:12px;background:var(--subtle);border:1px solid var(--line);border-radius:5px;display:grid;grid-template-columns:140px minmax(180px,1fr) 160px;gap:12px}
+.filters>label{display:grid;gap:5px;min-width:0;font-size:11px;color:var(--muted)}
+.filters input,.filters select{width:100%;height:32px;font-size:12px;color:var(--text)}
+.filters .directory-field{grid-column:1/3}.filters .filter-error{grid-column:1/-1;margin:0}
+.filter-bottom{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:12px;color:var(--muted)}
+.filter-bottom label{display:flex;align-items:center;gap:6px;white-space:nowrap}.filter-bottom input{width:13px;height:13px;margin:0}
+.text-button{border:0;background:none;color:var(--muted);padding:3px 0;font-size:11px}.text-button:hover{background:none;color:var(--text)}
+.index-section{border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--subtle);padding-bottom:5px}
+.index-head{display:flex;align-items:center;gap:8px;padding:8px 20px;font-size:11px;color:var(--muted);flex-wrap:wrap}
+.index-head strong{font-size:12px;font-weight:500;color:var(--secondary)}.index-head #total:before{content:"·";margin-right:8px}.index-head #index-summary:before{content:"·";margin-right:8px}
+.index-head .text-button{margin-left:auto}.dot{display:inline-block;width:5px;height:5px;flex-shrink:0;border-radius:50%;background:var(--accent)}.paused .dot,.idle .dot{background:var(--muted)}
+.scan-list{padding:0 20px}.scan-columns,.scan-row{display:grid;grid-template-columns:minmax(0,1fr) 54px 66px 80px 76px;column-gap:14px;align-items:center}
+.scan-columns{padding:0 20px 4px;font-size:11px;color:var(--muted)}.scan-columns>:nth-child(n+2){text-align:right}
+.scan-row{padding:4px 0;border-top:1px solid var(--line);min-height:35px}
+.path{font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;font-size:12px;overflow-wrap:anywhere;user-select:text;line-height:1.6}
+.scan-path{min-width:0}.metric{white-space:nowrap;font-size:12px;text-align:right;color:var(--secondary)}
+.skip-action{border:0;background:var(--hover);color:var(--muted);padding:4px 8px;font-size:11px;min-height:26px;border-radius:4px}
+.skip-action:hover{background:var(--control);color:var(--text)}
+.results{flex:1;min-height:240px;display:flex;flex-direction:column}
+.result-head,.result-row{display:grid;grid-template-columns:minmax(145px,.9fr) minmax(0,1.8fr) 65px;gap:18px;padding:0 20px;align-items:center}
+.result-head{height:31px;background:var(--surface);border-bottom:1px solid var(--line);font-size:11px;color:var(--muted);flex-shrink:0}
+.result-row{height:36px;font-size:12px;border-bottom:1px solid color-mix(in srgb,var(--line) 45%,transparent)}.result-row:hover{background:var(--subtle)}
+.result-name{display:flex;align-items:center;gap:9px;min-width:0}.file-mark{width:12px;height:15px;display:inline-block;border:1px solid var(--control);border-radius:2px;flex-shrink:0;background:var(--subtle)}
+.file-mark.folder{width:15px;height:11px;border-color:var(--muted);background:var(--surface)}
+.ellipsis{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.result-location{color:var(--muted);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px}
+.type{font-size:11px;color:var(--muted)}.empty{text-align:center;color:var(--muted);padding:50px 20px;font-size:12px}
+#results{flex:1}.footer{padding:8px 20px;background:var(--subtle);border-top:1px solid var(--line);font-size:11px;color:var(--muted)}
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--text);color:var(--panel);border-radius:6px;padding:9px 16px;max-width:calc(100vw - 32px);font-size:12px;z-index:10}
+.settings-count{font-size:12px;color:var(--muted);margin-bottom:10px}
+dialog{border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);padding:20px;max-width:calc(100vw - 32px);width:670px;max-height:calc(100dvh - 40px);overflow:auto}
+dialog::backdrop{background:#0005}.dialog-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.dialog-close{border:0;background:none;font-size:19px;padding:0 5px;color:var(--muted)}.dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+.rule-tabs{display:flex;gap:18px;border-bottom:1px solid var(--line);margin-top:16px}.rule-tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;padding:8px 0;color:var(--muted);background:none}
+.rule-tabs button[aria-selected=true]{border-bottom-color:var(--text);color:var(--text)}.rule-list{max-height:330px;overflow:auto}
+.rule{display:flex;align-items:center;gap:16px;border-bottom:1px solid var(--line);padding:10px 0}.rule .path{flex:1}.rule .muted{font-size:11px;white-space:nowrap}.rule button{font-size:11px;padding:4px 8px}
+.dialog-controls{display:flex;align-items:center;gap:8px;margin-top:13px;font-size:12px;color:var(--muted)}.dialog-controls input{flex:1}.error{color:var(--danger);font-size:12px;margin-top:7px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+@media(max-width:1120px){.demo-bar,.app{margin-left:16px;margin-right:16px}}
+@media(max-width:760px){.scan-columns,.scan-row{grid-template-columns:minmax(0,1fr) 48px 58px 68px 72px;column-gap:8px}.demo-bar{flex-wrap:wrap}.demo-label{flex-basis:100%}.result-head,.result-row{grid-template-columns:minmax(120px,1fr) minmax(0,1.5fr) 50px;gap:10px}.scan-list{padding:0 14px}.index-head,.scan-columns{padding-left:14px;padding-right:14px}.toolbar{padding:14px}.filters{margin-left:14px;margin-right:14px;grid-template-columns:1fr 1fr}.filters .directory-field{grid-column:auto}.filter-bottom{grid-column:1/-1}.filters>label{min-width:0}}
+@media(max-width:580px){.scan-columns{display:none}.scan-row{grid-template-columns:auto auto 1fr auto;gap:5px 12px;padding:7px 0}.scan-path{grid-column:1/-1}.metric{font-size:11px;text-align:left}.metric.dirs span:after{content:" 文件夹"}.metric.files span:after{content:" 文件"}.skip-action{grid-column:4;grid-row:2}.result-head,.result-row{padding-left:14px;padding-right:14px;grid-template-columns:minmax(120px,1fr) minmax(0,1fr)}.result-head>:last-child,.result-row>.type{display:none}.result-location{font-size:10px}.app{margin-left:8px;margin-right:8px;min-height:620px}.demo-bar{margin-left:12px;margin-right:12px}.index-head{gap:6px}.index-head #index-summary{display:none}.filters{grid-template-columns:minmax(0,1fr)}.filter-bottom{grid-column:auto}.filter-toggle{padding:4px 5px}.search-wrap input{font-size:12px}.filters .directory-field{grid-column:auto}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="demo-bar" aria-label="演示控制">
+ <span class="demo-label">XFile · 极简搜索预览 <span class="muted">／ 模拟数据</span></span>
+ <label>平台 <select id="platform"><option value="mac">macOS</option><option value="win">Windows</option></select></label>
+ <label>外观 <select id="theme"><option value="light">浅色</option><option value="dark">深色</option></select></label>
+ <button id="pause">暂停演示</button><button id="restart">重新演示</button>
+</div>
+<main class="app" aria-label="全局搜索">
+ <div class="toolbar"><div class="search-wrap"><input id="query" type="search" aria-label="搜索文件名称" placeholder="搜索文件和文件夹" autocomplete="off"><button id="toggle-filters" class="filter-toggle" type="button" aria-expanded="false" aria-controls="filters">筛选<span id="filter-count" class="filter-count numbers" hidden></span><span class="chevron" aria-hidden="true">⌄</span></button></div></div>
+ <form id="filters" class="filters" aria-label="搜索筛选" hidden>
+  <label>类型<select id="kind"><option value="all">文件与文件夹</option><option value="file">仅文件</option><option value="directory">仅文件夹</option></select></label>
+  <label>范围<select id="scope"><option value="">全部已启用范围</option></select></label>
+  <label>扩展名<input id="extensions" type="text" placeholder="如 txt, pdf"></label>
+  <label class="directory-field">子目录<input id="directory" type="text" placeholder="完整目录路径"></label>
+  <div class="filter-bottom"><label><input id="hidden-files" type="checkbox">显示隐藏项目</label><button id="reset-filters" type="button" class="text-button">重置筛选</button></div>
+  <p id="filter-error" class="error filter-error" role="alert" hidden></p>
+ </form>
+ <section id="index-section" class="index-section" aria-labelledby="index-label">
+  <div class="index-head"><span class="dot" aria-hidden="true"></span><strong id="index-label">正在建立索引</strong><span id="total" class="numbers"></span><span id="index-summary" class="numbers"></span><button id="show-rules" class="text-button">跳过目录 <span id="rules-count" class="numbers"></span></button></div>
+  <div class="scan-columns" aria-hidden="true"><span>当前扫描目录</span><span>时长</span><span>文件夹</span><span>文件</span><span></span></div>
+  <div id="scan-list" class="scan-list"></div>
+ </section>
+ <section class="results" aria-label="搜索结果"><div class="result-head"><span>名称</span><span>所在目录</span><span>类型</span></div><div id="results"></div><footer class="footer"><span id="result-count" class="numbers"></span></footer></section>
+</main>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<dialog id="rules-dialog" aria-labelledby="rules-title"><div class="dialog-head"><h2 id="rules-title">跳过目录</h2><button class="dialog-close" data-close="rules-dialog" aria-label="关闭跳过目录">×</button></div><p id="footer-skipped" class="settings-count numbers"></p><div class="rule-tabs" role="tablist" aria-label="跳过目录类别"><button role="tab" id="user-tab" aria-selected="true" aria-controls="rule-list" data-tab="user">我添加的 <span id="user-count"></span></button><button role="tab" id="system-tab" aria-selected="false" aria-controls="rule-list" data-tab="system">系统预置 <span id="system-count"></span></button></div><div id="rule-list" class="rule-list" role="tabpanel" aria-labelledby="user-tab"></div><div id="add-controls" class="dialog-controls"><input id="custom-path" type="text" aria-label="要跳过的完整目录路径" placeholder="输入完整目录路径"><button id="add-path">添加目录</button></div><p id="path-error" class="error" role="alert" hidden></p><div class="dialog-actions"><button data-close="rules-dialog">完成</button></div></dialog>
+<script>
+(() => {
+ 'use strict';
+ const $=id=>document.getElementById(id),nf=new Intl.NumberFormat('zh-CN');
+ const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const datasets={
+  mac:{root:'/Users/mico',defaults:['/System','/Applications','/Library','/bin','/sbin','/usr','/dev','/private/etc','/private/tmp','/private/var','/etc','/tmp','/var','/opt/homebrew','/opt/local','/Users/mico/Applications'],tasks:[{path:'/Users/mico/Projects/website/node_modules',dirs:1836,files:28742,elapsed:24},{path:'/Users/mico/Documents/设计素材',dirs:214,files:3826,elapsed:7},{path:'/Users/mico/Projects/xfile',dirs:146,files:1230,elapsed:0},{path:'/Users/mico/Downloads/归档资料',dirs:23,files:318,elapsed:0}],results:[['产品需求说明.md','/Users/mico/Documents/XFile','file'],['组件清单.json','/Users/mico/Projects/website/node_modules/ui-kit','file'],['搜索交互.fig','/Users/mico/Documents/设计素材/产品设计','file'],['索引方案.md','/Users/mico/Projects/xfile/docs','file'],['Windows','/Users/mico/Documents/系统学习笔记','directory'],['Applications','/Users/mico/Documents/项目资料','directory'],['Library','/Users/mico/Projects/website/examples','directory'],['.editorconfig','/Users/mico/Projects/xfile','file']]},
+  win:{root:'C:\\Users\\mico',defaults:['C:\\Windows','C:\\Program Files','C:\\Program Files (x86)','C:\\Users\\mico\\AppData\\Local\\Programs','C:\\System Volume Information','C:\\$RECYCLE.BIN','C:\\Boot','C:\\Recovery','C:\\PerfLogs','D:\\System Volume Information','D:\\$RECYCLE.BIN'],tasks:[{path:'C:\\Users\\mico\\Projects\\website\\node_modules',dirs:1836,files:28742,elapsed:24},{path:'C:\\Users\\mico\\Documents\\设计素材',dirs:214,files:3826,elapsed:7},{path:'C:\\Users\\mico\\Projects\\xfile',dirs:146,files:1230,elapsed:0},{path:'C:\\Users\\mico\\Downloads\\归档资料',dirs:23,files:318,elapsed:0}],results:[['产品需求说明.md','C:\\Users\\mico\\Documents\\XFile','file'],['组件清单.json','C:\\Users\\mico\\Projects\\website\\node_modules\\ui-kit','file'],['搜索交互.fig','C:\\Users\\mico\\Documents\\设计素材\\产品设计','file'],['索引方案.md','C:\\Users\\mico\\Projects\\xfile\\docs','file'],['Windows','C:\\Users\\mico\\Documents\\系统学习笔记','directory'],['Program Files','C:\\Users\\mico\\Documents\\项目资料','directory'],['Library','C:\\Users\\mico\\Projects\\website\\examples','directory'],['.editorconfig','C:\\Users\\mico\\Projects\\xfile','file']]}
+ };
+ let platform='mac',active=[],queue=[],history=[],skips=[],disabledDefaults=[],tab='user',paused=false,toastTimer,ticks=0;
+ const data=()=>datasets[platform],sep=()=>platform==='win'?'\\':'/';
+ const norm=p=>{const value=p.trim().replace(platform==='win'?/[\\/]+/g:/\/+/g,sep());return value.length>1?value.replace(platform==='win'?/\\+$/g:/\/+$/g,''):value};
+ const within=(root,path)=>{let a=norm(root),b=norm(path);if(platform==='win'){a=a.toLowerCase();b=b.toLowerCase()}return a===b||b.startsWith(a.endsWith(sep())?a:a+sep())};
+ const defaults=()=>data().defaults.filter(p=>!disabledDefaults.includes(p));
+ const excluded=path=>[...defaults(),...skips].some(p=>within(p,path));
+ const elapsed=s=>`${Math.floor(s/60).toString().padStart(2,'0')}:${(s%60).toString().padStart(2,'0')}`;
+ function persist(){try{localStorage.setItem('xfile-index-demo-'+platform,JSON.stringify({skips,disabledDefaults}))}catch{notice('浏览器未允许保存；本次跳过仍已生效')}}
+ function notice(message){$('toast').textContent=message;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,4200)}
+ function closeDialog(id){$(id).close()}
+ function reset(){
+  ticks=0;paused=false;$('pause').textContent='暂停演示';history=[];
+  try{const saved=JSON.parse(localStorage.getItem('xfile-index-demo-'+platform)||'{}');skips=Array.isArray(saved.skips)?saved.skips.filter(x=>typeof x==='string'):[];disabledDefaults=Array.isArray(saved.disabledDefaults)?saved.disabledDefaults.filter(x=>typeof x==='string'):[]}catch{skips=[];disabledDefaults=[]}
+  const tasks=data().tasks.map(t=>({...t}));queue=tasks.filter(t=>!excluded(t.path));active=queue.splice(0,2);$('scope').innerHTML='<option value="">全部已启用范围</option>'+[data().root,...data().tasks.map(t=>t.path)].map(path=>`<option value="${escape(path)}">${escape(path)}</option>`).join('');$('query').value='';resetFilters();$('filters').hidden=true;$('toggle-filters').setAttribute('aria-expanded','false');$('custom-path').placeholder=platform==='mac'?'/Users/mico/Projects/example':'C:\\Users\\mico\\Projects\\example';render();
+ }
+ function render(){
+  $('index-section').classList.toggle('paused',paused);$('index-section').classList.toggle('idle',!active.length);document.querySelector('.scan-columns').hidden=!active.length;$('index-label').textContent=paused?'索引演示已暂停':active.length?'正在建立索引':'本轮索引已完成';$('index-summary').hidden=!active.length;$('index-summary').textContent=active.length?`${active.length} 个目录扫描中${queue.length?' · '+queue.length+' 个等待':''}`:'';
+  const ids=new Set(active.map(t=>t.path));for(const row of [...$('scan-list').children])if(!ids.has(row.dataset.path))row.remove();
+  for(const t of active){let row=[...$('scan-list').children].find(r=>r.dataset.path===t.path);if(!row){row=document.createElement('div');row.className='scan-row';row.dataset.path=t.path;row.innerHTML=`<div class="scan-path path">${escape(t.path)}</div><div class="metric elapsed numbers"><small class="sr-only">扫描时长</small><span></span></div><div class="metric dirs numbers"><small class="sr-only">已扫描文件夹</small><span></span></div><div class="metric files numbers"><small class="sr-only">已扫描文件</small><span></span></div><button class="skip-action" aria-label="加入跳过 ${escape(t.path)}">加入跳过</button>`;row.querySelector('button').addEventListener('click',()=>skip(t.path));$('scan-list').append(row)}row.querySelector('.elapsed span').textContent=elapsed(t.elapsed);row.querySelector('.dirs span').textContent=nf.format(t.dirs);row.querySelector('.files span').textContent=nf.format(t.files)}
+  $('rules-count').textContent=nf.format(skips.length+defaults().length);$('footer-skipped').textContent=`${defaults().length} 个预置路径 · ${skips.length} 个自定义跳过路径`;const total=106284+active.reduce((n,t)=>n+t.dirs+t.files,0)+history.filter(t=>t.status==='已完成').reduce((n,t)=>n+t.dirs+t.files,0);$('total').textContent=`${nf.format(total)} 个项目已索引`;
+  renderResults();if($('rules-dialog').open)renderRules();
+ }
+ function filterState(){
+  const directory=$('directory').value.trim();
+  const valid=!directory||(platform==='mac'?directory.startsWith('/'):/^[A-Za-z]:[\\/]/.test(directory));
+  const extensions=$('extensions').value.toLocaleLowerCase().split(/[,，;；\s]+/).map(s=>s.replace(/^\./,'')).filter(Boolean);
+  return {words:$('query').value.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean),kind:$('kind').value,scope:$('scope').value,directory,valid,extensions,hidden:$('hidden-files').checked};
+ }
+ function matchesResult(item,f){
+  const [name,parent,type]=item,path=parent+sep()+name;
+  return !excluded(path)&&f.valid&&f.words.every(w=>name.toLocaleLowerCase().includes(w))&&(f.kind==='all'||f.kind===type)&&(!f.scope||within(f.scope,path))&&(!f.directory||within(f.directory,path))&&(!f.extensions.length||(type==='file'&&name.includes('.')&&f.extensions.includes(name.slice(name.lastIndexOf('.')+1).toLocaleLowerCase())))&&(f.hidden||!name.startsWith('.'));
+ }
+ function renderResults(){
+  const f=filterState(),items=data().results.filter(item=>matchesResult(item,f));
+  const count=Number(f.kind!=='all')+Number(!!f.scope)+Number(!!f.directory)+Number(!!f.extensions.length)+Number(f.hidden);
+  $('filter-count').hidden=!count;$('filter-count').textContent=count;$('toggle-filters').dataset.active=String(count>0);$('toggle-filters').setAttribute('aria-label',count?`搜索筛选，已启用 ${count} 项条件`:'搜索筛选');
+  $('filter-error').hidden=f.valid;$('filter-error').textContent=f.valid?'':'请输入完整绝对目录路径';
+  $('result-count').textContent=`${nf.format(items.length)} 项${active.length?' · 索引中':''}`;
+  $('results').innerHTML=items.length?items.map(([name,parent,type])=>`<div class="result-row"><span class="result-name"><span class="file-mark ${type==='directory'?'folder':''}" aria-hidden="true"></span><span class="ellipsis">${escape(name)}</span></span><span class="result-location ellipsis" title="${escape(parent)}">${escape(parent)}</span><span class="type">${type==='directory'?'文件夹':'文件'}</span></div>`).join(''):`<div class="empty">${!f.valid?'请调整子目录路径':active.length?'当前可用范围暂无匹配':'没有匹配的项目'}</div>`;
+ }
+ function resetFilters(){for(const id of ['extensions','directory','scope'])$(id).value='';$('kind').value='all';$('hidden-files').checked=false;renderResults()}
+
+ function skip(path){if(!skips.some(p=>within(p,path))){skips=skips.filter(p=>!within(path,p));skips.push(path)}const removed=active.filter(t=>within(path,t.path));history.push(...removed.map(t=>({...t,status:'已跳过'})));active=active.filter(t=>!within(path,t.path));queue=queue.filter(t=>!within(path,t.path));while(active.length<2&&queue.length)active.push(queue.shift());persist();render();notice('已加入跳过')}
+ function renderRules(){
+  $('user-count').textContent=skips.length;$('system-count').textContent=defaults().length;
+  for(const button of document.querySelectorAll('[data-tab]')){button.setAttribute('aria-selected',String(button.dataset.tab===tab));button.tabIndex=button.dataset.tab===tab?0:-1}$('rule-list').setAttribute('aria-labelledby',tab==='user'?'user-tab':'system-tab');$('add-controls').hidden=tab!=='user';$('add-controls').style.display=tab==='user'?'flex':'none';
+  const list=tab==='user'?skips:data().defaults;$('rule-list').innerHTML=list.length?list.map((path,index)=>`<div class="rule"><span class="path">${escape(path)}</span>${tab==='system'?`<span class="muted">${disabledDefaults.includes(path)?'已停用':'预置'}</span>`:''}<button data-index="${index}">${tab==='user'?'移除':disabledDefaults.includes(path)?'启用':'停用'}</button></div>`).join(''):'<div class="empty">暂无自定义跳过目录</div>';
+  $('rule-list').querySelectorAll('button').forEach(button=>button.addEventListener('click',()=>{const path=list[Number(button.dataset.index)];if(tab==='user'){skips=skips.filter(p=>p!==path);const original=data().tasks.find(t=>within(path,t.path));if(original&&!excluded(original.path)&&![...active,...queue].some(t=>t.path===original.path)){queue.push({...original,elapsed:0,dirs:0,files:0});while(active.length<2&&queue.length)active.push(queue.shift())}notice('已移除跳过规则，对应目录重新加入扫描队列')}else{disabledDefaults=disabledDefaults.includes(path)?disabledDefaults.filter(p=>p!==path):[...disabledDefaults,path];notice(disabledDefaults.includes(path)?'已停用该预置规则':'已启用该预置规则')}persist();render()}));
+ }
+ $('query').addEventListener('input',renderResults);
+ for(const id of ['kind','scope','hidden-files'])$(id).addEventListener('change',renderResults);
+ for(const id of ['extensions','directory'])$(id).addEventListener('input',renderResults);
+ $('filters').addEventListener('submit',event=>event.preventDefault());
+ $('reset-filters').addEventListener('click',resetFilters);
+ $('toggle-filters').addEventListener('click',()=>{const open=$('filters').hidden;$('filters').hidden=!open;$('toggle-filters').setAttribute('aria-expanded',String(open));if(open)$('kind').focus()});
+ $('filters').addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();$('filters').hidden=true;$('toggle-filters').setAttribute('aria-expanded','false');$('toggle-filters').focus()}});
+ $('platform').addEventListener('change',()=>{platform=$('platform').value;reset()});$('theme').addEventListener('change',()=>document.documentElement.dataset.theme=$('theme').value);
+ $('restart').addEventListener('click',reset);$('pause').addEventListener('click',()=>{paused=!paused;$('pause').textContent=paused?'继续演示':'暂停演示';render()});
+ $('show-rules').addEventListener('click',()=>{tab='user';$('path-error').hidden=true;renderRules();$('rules-dialog').showModal()});document.querySelectorAll('[data-close]').forEach(button=>button.addEventListener('click',()=>closeDialog(button.dataset.close)));document.querySelectorAll('[data-tab]').forEach(button=>{button.addEventListener('click',()=>{tab=button.dataset.tab;renderRules()});button.addEventListener('keydown',event=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){event.preventDefault();tab=event.key==='Home'?'user':event.key==='End'?'system':tab==='user'?'system':'user';renderRules();$(tab+'-tab').focus()}})});
+ $('add-path').addEventListener('click',()=>{const path=norm($('custom-path').value),valid=platform==='mac'?path.startsWith('/'):/^[A-Za-z]:\\/.test(path);if(!valid){$('path-error').textContent='请输入当前平台的完整绝对目录路径';$('path-error').hidden=false;return}if(path===sep()||/^[A-Za-z]:$/.test(path)||within(path,data().root)){$('path-error').textContent='演示中请添加具体子目录，避免跳过整个索引范围';$('path-error').hidden=false;return}$('path-error').hidden=true;skip(path);$('custom-path').value=''});$('custom-path').addEventListener('keydown',e=>{if(e.key==='Enter')$('add-path').click()});
+ setInterval(()=>{if(paused||document.hidden)return;ticks++;for(const t of active){t.elapsed++;t.files+=160+(ticks%7)*43;t.dirs+=3+(ticks%4)}render()},1000);
+ reset();
+})();
+</script>
+</body>
+</html>

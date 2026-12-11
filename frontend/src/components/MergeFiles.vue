@@ -10,6 +10,7 @@ import type {FeatureContext} from '../feature-window'
 import FeatureHeader from './FeatureHeader.vue'
 import HelpTip from './HelpTip.vue'
 import DirectoryCard from './DirectoryCard.vue'
+import {useDirectoryValidation} from '../directory-validation'
 import MoveDirectoryPicker from './MoveDirectoryPicker.vue'
 import AppSelect from './AppSelect.vue'
 import PreviewTree from './PreviewTree.vue'
@@ -18,15 +19,21 @@ import TaskDetails from './TaskDetails.vue'
 const props=defineProps<{running:boolean}>()
 const emit=defineEmits<{back:[];busy:[value:boolean];notice:[message:string,type?:'success'|'error']}>()
 const config=reactive<Config>({mode:'merge',duplicate:'suffix',sources:[],target:'',prefix:false,rule:'numeric',separator:'whitespace',length:3,pattern:'^([A-Z]+-[0-9]+)',unmatched:'keep',strict:true})
+const directories=useDirectoryValidation(()=>Object.fromEntries([...config.sources.map((source,i)=>['source'+i,source.path]),['target',config.target]]),['target'])
+const duplicateSources=computed(()=>new Set(config.sources.map(source=>pathKey(source.path))).size!==config.sources.length)
+function commitDirectory(key:string){void directories.commit(key).then(valid=>{if(valid)schedulePreview()})}
+function sourceError(i:number){return config.sources.some((source,j)=>i!==j&&pathKey(source.path)===pathKey(config.sources[i]!.path))?'该目录已在来源列表中':directories.errors['source'+i]}
 const plan=ref<Plan|null>(null),previewLoading=ref(false),previewError=ref(''),previewTab=ref('tree'),filter=ref('all'),detail=ref<TreeNode|null>(null),previewPage=ref(0),loadingMore=ref(false)
 const confirmDialog=ref<HTMLDialogElement>(),featurePicker=ref<InstanceType<typeof MoveDirectoryPicker>>()
 const working=ref(false),task=ref<Task|null>(null),recoveryMode=ref(false)
 const running=computed(()=>props.running||working.value)
 const operationName=computed(()=>config.mode==='extract'?'递归提取文件':'归并目录')
-const canExecute=computed(()=>!running.value&&!previewLoading.value&&!previewError.value&&!!plan.value&&!plan.value.issues.length&&plan.value.fileCount>0&&plan.value.revision===revision)
+const canExecute=computed(()=>directories.valid&&!duplicateSources.value&&!running.value&&!previewLoading.value&&!previewError.value&&!!plan.value&&!plan.value.issues.length&&plan.value.fileCount>0&&plan.value.revision===revision)
 let automaticTarget=true,revision=0,disposed=false,initialized=false
 let previewTimer:ReturnType<typeof setTimeout>|undefined,poll:ReturnType<typeof setTimeout>|undefined
+const multiSourcePicker=ref(false)
 let pickerFor:'add'|'target'|Config['sources'][number]='add'
+function addDirectories(paths:string[]){for(const path of paths)if(!config.sources.some(source=>pathKey(source.path)===pathKey(path)))config.sources.push({path,depth:0})}
 function showToast(message:string,type:'success'|'error'='success'){emit('notice',message,type)}
 function defaultTarget(source:string){return config.mode==='extract'?extractionTarget(source):source.replace(/[\\/]+$/,'')+(source.includes('\\')?'\\':'/')+'归并结果'}
 function invalidate(){clearTimeout(previewTimer);revision++;plan.value=null;detail.value=null;previewLoading.value=false;confirmDialog.value?.close()}
@@ -34,11 +41,11 @@ function saveSettings(){const {sources,target,mode,...settings}=config;localStor
 function open(context:FeatureContext){
  initialized=false
  try{const saved=JSON.parse(localStorage.getItem('xfile.settings.'+context.kind)||localStorage.getItem('xfile.settings')||'{}');for(const key of ['duplicate','prefix','rule','separator','length','pattern','unmatched','strict'] as const)if(key in saved)(config as any)[key]=saved[key]}catch{}
- config.mode=context.kind;config.sources=context.sources?.length?context.sources.map(source=>({...source})):[{path:context.directory,depth:0}]
+ config.mode=context.kind;config.sources=context.sources?.length?(context.kind==='extract'?context.sources.slice(0,1):context.sources).map(source=>({...source})):[{path:context.directory,depth:0}]
  automaticTarget=true;config.target=defaultTarget(config.sources[0]?.path||'');initialized=true
  if(context.recoveryId)void prepareRecovery(context.recoveryId);else schedulePreview()
 }
-function chooseFeatureDirectory(which:typeof pickerFor){if(working.value||recoveryMode.value)return;pickerFor=which;void featurePicker.value?.open(typeof which==='object'?which.path:config.sources[0]?.path||'/')}
+function chooseFeatureDirectory(which:typeof pickerFor){if(working.value||recoveryMode.value)return;pickerFor=which;multiSourcePicker.value=which==='add'&&config.mode==='merge';void featurePicker.value?.open(typeof which==='object'?which.path:config.sources[0]?.path||'/')}
 function addSource(){chooseFeatureDirectory('add')}
 function chooseTarget(){chooseFeatureDirectory('target')}
 function featureDirectorySelected(directory:string){
@@ -52,9 +59,10 @@ function featureDirectorySelected(directory:string){
 function schedulePreview(refresh=false){
  if(!initialized||working.value||recoveryMode.value)return
  invalidate();previewError.value=''
- if(props.running||!config.sources.length||!config.target)return
+ if(props.running||!config.sources.length||!config.target||duplicateSources.value)return
  const current=revision;previewLoading.value=true
  previewTimer=setTimeout(async()=>{
+  if(!await directories.validate()||current!==revision){if(current===revision)previewLoading.value=false;return}
   try{const result=await api<Plan>('Preview',JSON.parse(JSON.stringify(config)),current,refresh);if(current===revision&&!disposed){plan.value=result;previewPage.value=0;saveSettings()}}
   catch(e){if(current===revision&&!disposed)previewError.value=friendlyError(e)}
   finally{if(current===revision)previewLoading.value=false}
@@ -73,8 +81,11 @@ async function loadMore(){
 }
 async function start(){
  if(!plan.value||!canExecute.value)return
+ confirmDialog.value?.close()
+ if(!await directories.validate(true)){invalidate();return}
+ if(!canExecute.value||!plan.value)return
  const current=plan.value
- confirmDialog.value?.close();working.value=true;emit('busy',true)
+ working.value=true;emit('busy',true)
  try{const id=await api<string>('Start',current.id,current.revision);task.value={...await api<Task>('MergeTask',id),id};void refreshTask(id)}
  catch(e){showToast(friendlyError(e),'error');working.value=false;emit('busy',false);schedulePreview(true)}
 }
@@ -104,7 +115,7 @@ async function prepareRecovery(id:string){
  try{
   const result=await api<Plan>('PrepareRecovery',id,current)
   if(current!==revision||disposed)return
-  Object.assign(config,{mode:config.mode,duplicate:'suffix'},result.config);plan.value=result
+  Object.assign(config,{mode:config.mode,duplicate:'suffix'},result.config);await directories.validate(true);if(current!==revision||disposed)return;plan.value=result
   showToast('恢复计划仅包含尚未移动的文件。已完成文件不会重复处理。')
  }catch(e){if(current===revision)previewError.value=friendlyError(e)}finally{if(current===revision)previewLoading.value=false}
 }
@@ -137,11 +148,11 @@ const tree=computed(()=>{
     <FeatureHeader :title="operationName" :help="config.mode==='extract'?'递归提取所有普通文件，集中移动到一个目录。':'调整规则，在右侧查看操作后的目录结构。'" @back="emit('back')"/>
     <div class="merge-workspace">
      <section v-scrollbars class="config-panel"><fieldset :disabled="working||recoveryMode">
-      <div class="form-section"><div class="section-title"><h2 class="with-help">来源目录<HelpTip label="来源目录说明" :text="config.mode==='extract'?'递归处理全部层级，目标子目录会自动排除。':'深度 0：直接处理选中目录及其全部内容。'"/></h2><button class="text-button" @click="addSource"><Plus/>添加</button></div>
-       <DirectoryCard v-for="(source,i) in config.sources" :key="source.path" :path="source.path" :disabled="working||recoveryMode" removable @choose="chooseFeatureDirectory(source)" @remove="config.sources.splice(i,1)"><label v-if="config.mode!=='extract'" class="depth-field"><span class="with-help">查找相对深度<HelpTip label="查找深度说明" text="深度 0 直接处理选中目录及其全部内容；深度 1 从直接子目录查找，依此类推。"/></span><input type="number" v-model.number="source.depth" min="0" max="128" aria-label="查找相对深度"/></label></DirectoryCard>
+      <div class="form-section"><div class="section-title"><h2 class="with-help">来源目录<HelpTip label="来源目录说明" :text="config.mode==='extract'?'递归处理全部层级，目标子目录会自动排除。':'深度 0：直接处理选中目录及其全部内容。'"/></h2><button v-if="config.mode!=='extract'" class="text-button" @click="addSource"><Plus/>添加</button></div>
+       <DirectoryCard v-for="(source,i) in config.sources" :key="i" v-model:path="source.path" :input-label="config.mode==='extract'?'提取来源目录':`来源目录 ${i+1}`" :error="sourceError(i)" :pending="directories.pending['source'+i]" :disabled="working||recoveryMode" :removable="config.mode!=='extract'" @edit="directories.edit('source'+i)" @commit="commitDirectory('source'+i)" @choose="chooseFeatureDirectory(source)" @remove="config.sources.splice(i,1)"><label v-if="config.mode!=='extract'" class="depth-field"><span class="with-help">查找相对深度<HelpTip label="查找深度说明" text="深度 0 直接处理选中目录及其全部内容；深度 1 从直接子目录查找，依此类推。"/></span><input type="number" v-model.number="source.depth" min="0" max="128" aria-label="查找相对深度"/></label></DirectoryCard>
        <div v-if="!config.sources.length" class="mini-empty">请添加至少一个来源目录</div>
       </div>
-      <div class="form-section"><h2 class="with-help">目标目录<HelpTip label="目标目录说明" :text="(config.mode==='extract'?'默认保存到第一个来源目录下的 result-当天日期，可自行修改目标路径。':'默认保存到第一个来源目录下的归并结果，可自行修改目标路径。')+'目标不存在时，执行移动时自动创建。可以位于来源目录内；整个目标目录会从来源扫描中排除，已有文件保留。'"/></h2><div class="target-input"><input v-model="config.target" @input="automaticTarget=false" placeholder="选择目录或输入新目录路径" aria-label="目标目录"/><button type="button" class="icon-button" aria-label="选择目标目录" title="选择目标目录" @click="chooseTarget"><FolderOpened/></button></div>
+      <div class="form-section directory-group-continuation"><h2 class="with-help">目标目录<HelpTip label="目标目录说明" :text="(config.mode==='extract'?'默认保存到第一个来源目录下的 result-当天日期，可自行修改目标路径。':'默认保存到第一个来源目录下的归并结果，可自行修改目标路径。')+'目标目录不存在时将在执行时自动创建。可以位于来源目录内；整个目标目录会从来源扫描中排除，已有文件保留。'"/></h2><DirectoryCard :path="config.target" input-label="目标目录" label="选择目标目录" :error="directories.errors.target" :pending="directories.pending.target" :disabled="working||recoveryMode" @update:path="config.target=$event;automaticTarget=false" @edit="directories.edit('target')" @commit="commitDirectory('target')" @choose="chooseTarget"/>
       </div>
       <div v-if="config.mode!=='extract'" class="form-section"><h2 class="with-help">目标目录名<HelpTip label="目标目录名说明" text="默认使用完整目录名，例如“1.2 检验资料”。启用前缀后，可按规则提取目录名。"/></h2><label class="option-check"><input type="checkbox" v-model="config.prefix"/><span>仅保留目录名前缀</span></label>
        <template v-if="config.prefix"><label class="form-label"><span class="with-help">提取方式<HelpTip label="前缀提取说明" :text="config.rule==='numeric'?'1.2 检验资料 → 1.2。支持 001、1.2.3；编号后须为空白或名称结束。':config.rule==='separator'?'取第一个分隔符之前的内容。':config.rule==='length'?'提取名称开头指定数量的可见字符。':'从开头匹配，有捕获组时取第一组。使用 Go 正则语法。'"/></span><AppSelect v-model="config.rule" :disabled="working||recoveryMode" aria-label="前缀提取方式" :options="[{value:'numeric',label:'数字编号（推荐）'},{value:'separator',label:'分隔符之前'},{value:'length',label:'前 N 个字符'},{value:'regex',label:'自定义正则（高级）'}]"/></label>
@@ -175,7 +186,7 @@ const tree=computed(()=>{
     </div>
     <footer class="merge-footer"><div :class="{stale:previewLoading||previewError}"><strong>{{plan?.fileCount??0}}</strong> 个文件 <span>·</span> {{plan?.groups.length??0}} 个来源 → {{plan?.groupCount??0}} 个{{config.mode==='extract'?'目标目录':'分组'}} <span>·</span> 改名 {{plan?.renamedCount??0}} <span>·</span> 未匹配 {{unmatched}}<small>{{previewLoading?'正在更新，上一版结果仅供参考':plan?size(plan.bytes)+(plan.issues.length?' · 请先处理问题':''):'等待配置'}}</small></div><button class="button primary" :disabled="!canExecute" @click="confirmDialog?.showModal()"><Operation/>执行移动</button></footer>
 
- <MoveDirectoryPicker ref="featurePicker" purpose="select" @select="featureDirectorySelected"/>
+ <MoveDirectoryPicker ref="featurePicker" :multiple="multiSourcePicker" @select-many="addDirectories" purpose="select" @select="featureDirectorySelected"/>
   <dialog v-scrollbars ref="confirmDialog" class="confirm-dialog"><div class="dialog-icon"><Operation/></div><h2>确认按当前预览移动？</h2><p>将 {{plan?.fileCount}} 个文件{{config.mode==='extract'?'提取到目标目录':'归并到 '+(plan?.groupCount??0)+' 个目标分组'}}，重名改名 {{plan?.renamedCount}} 个。</p><div class="confirm-target">{{config.target}}</div><p class="muted">执行前会重新核对来源与目标。文件将离开原位置，目标已有文件保留，原目录中的空文件夹会保留。</p><div class="dialog-actions"><button class="button" @click="confirmDialog?.close()">返回调整</button><button class="button primary" :disabled="!canExecute" @click="start">确认移动</button></div></dialog>
  </div>
 </template>

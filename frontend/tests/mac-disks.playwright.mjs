@@ -1,0 +1,80 @@
+// macOS integration with simulated native responses; filesystem remains untouched.
+export default async function(page,origin='http://127.0.0.1:5173'){
+ const assert=(value,message)=>{if(!value)throw Error(message)}
+ const checks=[]
+ const cards=()=>page.locator('.drive-card')
+ const toolbar=()=>page.locator('.browser-toolbar')
+ const card=path=>page.locator('.drive-card').filter({has:page.locator(`span.drive-name`,{hasText:path})})
+ async function fresh(query=''){
+  if(await page.evaluate(()=>!!window.diskFixture))assert(await page.evaluate(()=>!window.diskFixture.unhandled.length),'unhandled rejection')
+  await page.goto(origin+'/tests/local-disks.html?platform=darwin&'+query)
+  await page.waitForFunction(()=>window.diskFixture?.state?.path===window.diskFixture?.home&&!window.diskFixture?.state?.localDisksLoading)
+ }
+ async function computer(){await page.getByRole('button',{name:'此电脑',exact:true}).click();await page.locator('.disk-overview').waitFor()}
+ async function ready(){await page.waitForFunction(()=>Object.keys(window.diskFixture.state.diskDetails).length>0&&Object.values(window.diskFixture.state.diskDetails).every(d=>d.status!=='loading'))}
+ async function where(location,path){await page.waitForFunction(([location,path])=>{const s=window.diskFixture.state;return s.activePane.location===location&&s.path===path&&!s.browserLoading},[location,path])}
+ await page.setViewportSize({width:1200,height:760})
+ await fresh()
+ assert(await page.getByRole('button',{name:'此电脑',exact:true}).isVisible(),'Mac computer entry missing')
+ assert(await page.locator('.sidebar-disks').count()===0,'Mac sidebar unexpectedly contains Windows drive list')
+ assert(await page.evaluate(()=>!window.diskFixture.calls.some(c=>c.name==='LocalDisk')),'capacity queried before overview')
+ await computer();await ready()
+ assert(await cards().count()===4,'visible Mac disks missing')
+ assert((await page.locator('.disk-overview').innerText()).replace(/\s+/g,' ').trim()==='设备和驱动器 刷新 Macintosh HD 195 GiB 可用，共 350 GiB 工作资料 288 GiB 可用，共 602 GiB USB 288 GiB 可用，共 602 GiB 项目与团队共享归档资料 288 GiB 可用，共 602 GiB','unexpected Mac overview text')
+ assert(!await page.locator('.browser-status').isVisible()&&await page.locator('.toolbar-menus').count()===0,'overview exposed directory operations')
+ await cards().first().click();await where('computer','')
+ await cards().first().dblclick();await where('directory','/')
+ assert(await toolbar().locator('h1').innerText()==='Macintosh HD','root title is not the volume name')
+ await toolbar().getByRole('button',{name:'上一级',exact:true}).click();await where('computer','')
+ await card('工作资料').focus();await page.keyboard.press('Enter');await where('directory','/Volumes/工作资料')
+ await toolbar().getByRole('button',{name:'后退',exact:true}).click();await where('computer','')
+ await toolbar().getByRole('button',{name:'前进',exact:true}).click();await where('directory','/Volumes/工作资料')
+ await toolbar().getByRole('button',{name:'上一级',exact:true}).click();await where('computer','')
+ await page.evaluate(()=>window.diskFixture.denied.add('/Volumes/USB'))
+ await card('USB').dblclick();await page.waitForFunction(()=>!window.diskFixture.state.browserLoading);await where('computer','')
+ await page.getByRole('button',{name:'文件浏览',exact:true}).click();await where('directory','/Volumes/工作资料')
+ checks.push('Mac入口和精简内容、保留常用位置侧栏、卷名标题、单击/双击/Enter、根盘和外置卷的上级/前进后退、失败保留及文件浏览返回')
+
+ await computer();await ready()
+ await page.getByRole('button',{name:'分屏',exact:true}).click();await page.waitForFunction(()=>window.diskFixture.state.panes.length===2)
+ const panels=page.locator('.file-panel')
+ await panels.nth(1).locator('.drive-card').first().dblclick();await where('directory','/')
+ assert(await panels.nth(0).locator('.disk-overview').count()===1,'root navigation changed other pane')
+ assert(await panels.nth(1).locator('.pane-path').innerText()==='Macintosh HD','split title not volume name')
+ await panels.nth(1).getByRole('button',{name:'上级目录',exact:true}).click();await where('computer','')
+ await panels.nth(1).getByRole('button',{name:'后退',exact:true}).click();await where('directory','/')
+ await panels.nth(1).getByRole('button',{name:'前进',exact:true}).click();await where('computer','')
+ checks.push('Mac总览分屏、独立磁盘导航、分屏卷名和上级/前进后退')
+
+ await fresh();await computer();await ready()
+ await page.evaluate(()=>{const f=window.diskFixture;f.disks=f.disks.slice(0,2);f.details['/'].freeBytes=0;f.details['/Volumes/工作资料'].capacityKnown=false})
+ await page.getByRole('button',{name:'刷新',exact:true}).click();await ready()
+ assert(await cards().count()===2,'refresh did not remove detached volumes')
+ assert(await cards().first().locator('.drive-capacity').innerText()==='0 B 可用，共 350 GiB'&&await cards().first().evaluate(e=>e.classList.contains('low')),'zero free not shown as low')
+ assert(await cards().nth(1).locator('.drive-capacity').innerText()==='容量不可用'&&await cards().nth(1).locator('.drive-meter').getAttribute('role')===null,'unknown capacity shown as a real value')
+ await page.setViewportSize({width:900,height:600})
+ assert(await page.locator('.disk-grid').evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(' ').length===1),'Mac narrow view not one column')
+ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Mac horizontal overflow')
+ checks.push('Mac刷新移除失效卷、零可用/低容量、未知容量及窄窗口单列')
+
+ await fresh('many=1');await computer();await ready()
+ assert(await cards().count()===26,'long Mac volume list truncated')
+ assert(await page.locator('.disk-overview').evaluate(e=>e.scrollHeight>e.clientHeight),'Mac long list does not scroll')
+ await cards().last().scrollIntoViewIfNeeded();await cards().last().focus();await page.keyboard.press('Tab');await cards().last().focus()
+ assert(await cards().last().evaluate(e=>getComputedStyle(e).outlineStyle)==='solid','Mac keyboard focus missing')
+ await page.getByRole('button',{name:'设置',exact:true}).click();await page.getByRole('menuitemradio',{name:'深色',exact:true}).click()
+ assert(await page.locator('html').getAttribute('data-theme')==='dark','dark theme missing')
+ await page.screenshot({path:'/tmp/xfile-mac-computer-dark.png'})
+ await page.getByRole('button',{name:'设置',exact:true}).click();await page.getByRole('menuitemradio',{name:'浅色',exact:true}).click()
+ await page.screenshot({path:'/tmp/xfile-mac-computer-light.png'})
+ checks.push('Mac长列表滚动、键盘焦点、深浅色主题')
+
+ await fresh('empty=1');await computer();await page.getByText('未发现可用磁盘',{exact:true}).waitFor()
+ assert(await page.getByText('未发现可用盘符',{exact:true}).count()===0,'Mac empty state refers to drive letters')
+ await fresh('error=1');await computer();await page.locator('.disk-overview .error-text').waitFor()
+ await page.evaluate(()=>window.diskFixture.error='');await page.getByRole('button',{name:'刷新',exact:true}).click();await ready()
+ assert(await cards().count()===4,'Mac retry did not recover')
+ assert(await page.evaluate(()=>window.diskFixture.calls.filter(c=>c.name==='List'||c.name==='LocalDisk').every(c=>typeof c.args[0]==='string'&&c.args[0].startsWith('/'))),'Mac API received a special location or drive letter')
+ checks.push('Mac空列表文案、枚举失败与刷新恢复、原生挂载路径传递')
+ return checks
+}

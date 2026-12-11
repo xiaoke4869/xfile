@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"runtime/debug"
+	"xfile/internal/search"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -17,6 +18,9 @@ func main() {
 }
 
 func run() (exitCode int) {
+	if handled, code := search.RunIndexer(os.Args[1:]); handled {
+		return code
+	}
 	logs := newSystemLog()
 	defer debug.SetCrashOutput(nil, debug.CrashOptions{})
 	logger := slog.New(slog.NewTextHandler(logOutput{logs}, &slog.HandlerOptions{Level: slog.LevelInfo}))

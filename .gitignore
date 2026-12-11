@@ -1,5 +1,6 @@
 # 本地文档
 /docs/
+/features/
 
 # 本地工具链和缓存
 .tools/

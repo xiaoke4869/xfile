@@ -1,0 +1,125 @@
+// Start Vite, then invoke this exported check with a Playwright page. All filesystem calls are simulated.
+export default async function(page,origin='http://127.0.0.1:5173',screenshots=''){
+ const checks=[],errors=[],assert=(value,message)=>{if(!value)throw new Error(message)}
+ page.on('pageerror',error=>errors.push(error.message))
+ const picker=()=>page.locator('.directory-picker[open]'),trail=()=>picker().locator('.picker-trail'),field=()=>picker().getByRole('textbox',{name:'目标选择路径',exact:true})
+ const confirm=()=>picker().locator('.picker-footer .primary'),target=()=>picker().locator('.picker-destination strong').textContent()
+ const ready=async()=>{await picker().locator('.picker-content[aria-busy="false"]').waitFor();await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(resolve)))}
+ const open=async(initial='/pick',mode='directory',sources=[],purpose='select')=>{await page.evaluate(async args=>{await window.pickerFixture.open(...args)},[initial,mode,sources,purpose]);await ready()}
+ const edit=async()=>{if(!await field().count())await picker().getByRole('button',{name:'编辑路径',exact:true}).click()}
+ const jump=async(path)=>{await edit();await field().fill(path);await field().press('Enter');await ready()}
+ const crumb=path=>picker().getByRole('button',{name:'跳转到 '+path,exact:true})
+ const dragRight=async(row=false)=>{
+  const r=await trail().boundingBox(),y=row?r.y+23:r.y+r.height-45
+  await page.mouse.move(r.x+40,y);await page.mouse.down();await page.mouse.move(r.x+r.width-35,y,{steps:15});await page.mouse.up()
+ }
+ await page.setViewportSize({width:1160,height:760});await page.goto(origin+'/tests/directory-picker.html');await ready()
+ assert(await picker().locator('.picker-column').count()===2&&await field().count()===0,'初始父目录和当前目录未按层级模式展示')
+ assert(await picker().locator('.picker-header h2').textContent()==='选择目录','目录标题错误')
+ assert(await picker().locator('.picker-favorites>button').count()===2,'收藏未过滤文件或未按路径去重')
+ assert(await picker().locator('.picker-favorites>button').first().getAttribute('title')==='/pick/other','收藏顺序或完整路径提示错误')
+ assert(!/(所选目录的内容|单击目录预览|第 \d+–\d+ 列)/.test(await picker().textContent()),'已删除的标题或提示重新出现')
+ assert(await picker().getByRole('button',{name:'选择文件 file.txt',exact:true}).count()===0,'目录模式展示了文件')
+ await picker().getByLabel('显示隐藏目录',{exact:true}).check();assert(await picker().getByRole('button',{name:'选择目录 .hidden',exact:true}).count()===1,'隐藏目录开关失败')
+ assert(await picker().getByRole('button',{name:'选择目录 link',exact:true}).count()===0,'链接仍可选择')
+ checks.push('紧凑布局、默认双列、目录收藏过滤去重与顺序、隐藏和链接规则')
+
+ await crumb('/').click();await ready();assert(await target()==='/'&&await picker().locator('.picker-column').count()===1,'点击根目录层级跳转失败')
+ await picker().getByRole('button',{name:'返回上个目录',exact:true}).click();await ready();assert(await target()==='/pick','后退未恢复目录')
+ await edit();assert(await field().inputValue()==='/pick'&&await field().evaluate(el=>el===document.activeElement&&el.selectionEnd-el.selectionStart===el.value.length),'编辑路径未聚焦全选')
+ await field().fill('/pick/other');assert(await confirm().isDisabled(),'未提交路径仍可确认')
+ await field().press('Escape');assert(await field().count()===0&&await target()==='/pick'&&await picker().count()===1,'Esc 取消编辑关闭了选择器或修改了目标')
+ await page.keyboard.press('Meta+l');assert(await field().count()===1,'⌘L 未进入编辑');await field().press('Escape')
+ await page.keyboard.press('Control+l');assert(await field().count()===1,'Ctrl+L 未进入编辑');await field().fill('~/other');await picker().getByRole('button',{name:'打开输入的目录',exact:true}).click();await ready()
+ assert(await target()==='/pick/other'&&await field().count()===0,'前往提交未规范化路径和恢复层级模式')
+ await jump('/missing');assert(await field().inputValue()==='/missing'&&await confirm().isDisabled()&&await picker().locator('.picker-error').count()===1,'无效路径未保留输入或仍可确认')
+ await jump('/pick/denied');assert(await picker().locator('.picker-error').textContent()==='没有读取权限'&&await target()==='/pick/other','权限错误改变了原目标')
+ await jump('/pick/file.txt');assert((await picker().locator('.picker-error').textContent()).includes('不能跳转到文件'),'目录模式未拒绝文件')
+ await jump('/pick');assert(await confirm().isEnabled(),'修正路径后未恢复确认')
+ checks.push('面包屑、前进后退、编辑全选、两种快捷键、提交/取消、目录/权限错误及修正')
+
+ const paths=await page.evaluate(()=>window.pickerFixture.paths)
+ for(let i=1;i<=12;i++){await picker().getByRole('button',{name:'选择目录 层级'+i,exact:true}).click();await ready()}
+ assert(await picker().locator('.picker-column').count()===10&&await target()===paths[12],'连续进入超过十层时未保留最近十列')
+ assert(await trail().evaluate(el=>el.scrollLeft>0),'新增列未自动显示末端')
+ const deep=await target(),before=await trail().evaluate(el=>el.scrollLeft)
+ await dragRight();assert(await trail().evaluate(el=>el.scrollLeft)<before-100&&await target()===deep,'空白拖动失败或改变目标')
+ await trail().focus();await page.keyboard.press('End');const rowBefore=await trail().evaluate(el=>el.scrollLeft)
+ await dragRight(true);assert(await trail().evaluate(el=>el.scrollLeft)<rowBefore-100&&await target()===deep,'目录行拖动失败或松手误点')
+ await trail().focus();await page.keyboard.press('Home');assert(await trail().evaluate(el=>el.scrollLeft)===0,'Home 未回到首列')
+ await page.keyboard.press('ArrowRight');assert(await trail().evaluate(el=>el.scrollLeft)>0,'右方向键未滚动');await page.keyboard.press('End')
+ const wheelBefore=await trail().evaluate(el=>el.scrollLeft);await trail().hover();await page.keyboard.down('Shift');await page.mouse.wheel(0,-180);await page.keyboard.up('Shift');await page.waitForTimeout(80)
+ assert(await trail().evaluate(el=>el.scrollLeft)<wheelBefore,'Shift＋滚轮未横向浏览')
+ await trail().focus();await page.keyboard.press('Home');const scroll=await trail().evaluate(el=>el.scrollLeft)
+ await edit();await field().fill('/wrong');await picker().getByRole('button',{name:'取消路径编辑',exact:true}).click();assert(await trail().evaluate(el=>el.scrollLeft)===scroll,'编辑取消未保留轨迹位置')
+ if(screenshots)await page.screenshot({path:screenshots+'/picker-ancestors.png'})
+ await picker().locator('.picker-column').first().getByRole('button',{name:'选择目录 参考资料',exact:true}).click();await ready()
+ assert((await target()).endsWith('/参考资料')&&await picker().locator('.picker-column').count()===2,'点击上层新分支未截去后续旧列')
+ await picker().getByRole('button',{name:'返回上个目录',exact:true}).click();await ready();assert(await target()===deep&&await picker().locator('.picker-column').count()===10,'后退未恢复十列轨迹')
+ await picker().getByRole('button',{name:'前往下个目录',exact:true}).click();await ready();assert((await target()).endsWith('/参考资料'),'前进未恢复分支')
+ await crumb('/pick').click();await ready();assert(await target()==='/pick','面包屑无法返回已移出轨迹的祖先')
+ checks.push('十二层导航最多十列、目录行/空白拖动及防误选、键盘/滚轮、编辑保留视区与分支历史')
+
+ await picker().getByRole('button',{name:'收藏目录 /missing',exact:true}).click();await ready();assert(await confirm().isDisabled()&&await picker().getByRole('button',{name:'收藏目录 /missing',exact:true}).count()===1,'失效收藏未保留或仍可确认')
+ await picker().getByRole('button',{name:'收藏目录 /pick/other',exact:true}).click();await ready();assert(await target()==='/pick/other'&&await confirm().isEnabled(),'有效收藏未恢复浏览')
+ await page.evaluate(()=>{window.pickerFixture.favorites=[]});await open();assert((await picker().locator('.picker-favorites').textContent()).includes('暂无收藏目录'),'重新打开未读取最新空收藏')
+ await page.evaluate(()=>{window.pickerFixture.failFavorites='配置读取失败'});await open();await picker().getByRole('button',{name:'重试',exact:true}).waitFor()
+ assert(await confirm().isEnabled(),'收藏加载失败影响了有效目录确认')
+ await page.evaluate(()=>{window.pickerFixture.failFavorites='';window.pickerFixture.favorites=Array.from({length:35},(_,i)=>({path:'/fav/'+i,dir:true}))});await picker().getByRole('button',{name:'重试',exact:true}).click();await picker().locator('.picker-favorites>button').nth(34).waitFor()
+ assert(await picker().locator('.picker-locations').evaluate(el=>el.scrollHeight>el.clientHeight),'大量收藏未在侧栏内部滚动')
+ checks.push('收藏最新读取、失效入口恢复、空状态、失败重试及大量收藏内部滚动')
+
+ await open('/pick','directory',['/pick/source','/pick/file.txt'],'move')
+ assert(await picker().getByRole('button',{name:'选择目录 source',exact:true}).isDisabled(),'来源目录未禁用')
+ assert(await confirm().isDisabled()&&(await picker().locator('.picker-target-issue').textContent()).includes('已在此目录'),'来源原位置未禁止确认')
+ await jump('/pick/source/child');assert(await confirm().isDisabled()&&(await picker().locator('.picker-target-issue').textContent()).includes('来源目录'),'输入来源子目录可绕过限制')
+ await jump('/pick/other');await confirm().click();assert(await page.evaluate(()=>JSON.stringify(window.pickerFixture.result))===JSON.stringify({path:'/pick/other',sources:['/pick/source','/pick/file.txt']}),'确认事件丢失来源或改变契约')
+ await open('/only/child');assert(await target()==='/only/child'&&await picker().locator('.picker-column').count()===1&&await confirm().isEnabled(),'父目录不可读阻止了有效目标')
+ await open('/pick','directory',['/'],'move');assert(await confirm().isDisabled(),'根目录来源未禁止其全部子目录')
+ checks.push('移动来源/子目录/原位置限制、根路径限制、事件契约和不可读父目录降级')
+
+ await open('/pick','file');assert(await confirm().isDisabled(),'文件模式未选文件可确认')
+ await picker().getByRole('button',{name:'选择文件 file.txt',exact:true}).click();await ready();assert(await target()==='/pick/file.txt'&&await confirm().isEnabled(),'文件单击未更新实际目标')
+ await crumb('/pick').click();await ready();assert(await confirm().isDisabled(),'目录导航未清除文件选择')
+ await jump(paths[12]+'/交付稿.txt');assert(await target()===paths[12]+'/交付稿.txt'&&await field().count()===0,'文件路径未定位父目录并选中文件')
+ assert((await picker().locator('.picker-crumb[aria-current="location"]').textContent())==='层级12','文件模式面包屑包含文件名')
+ if(screenshots)await page.screenshot({path:screenshots+'/picker-file.png'})
+ await confirm().click();assert(await page.evaluate(()=>window.pickerFixture.result.path)===paths[12]+'/交付稿.txt','文件确认路径错误')
+ checks.push('共享单文件模式、目录不可确认、单击选择及完整文件路径定位/确认')
+
+ await open('c:\\work\\');assert(await target()==='C:\\Work','Windows 路径未规范化')
+ await crumb('C:\\').click();await ready();assert(await picker().getByRole('button',{name:'返回上一级目录',exact:true}).isDisabled(),'Windows 根目录可继续向上')
+ await open('\\\\server\\share\\资料');assert(await picker().locator('.picker-crumb').count()===2,'UNC 根目录被拆成普通层级')
+ await crumb('\\\\server\\share\\').click();await ready();assert(await picker().getByRole('button',{name:'返回上一级目录',exact:true}).isDisabled(),'UNC 共享根目录可越界')
+ assert(!(await page.evaluate(()=>window.pickerFixture.calls)).some(call=>call.name==='List'&&['C:','\\\\server'].includes(call.target)),'尝试读取 Windows 根目录外的父路径')
+ checks.push('Windows 盘符、大小写与末尾分隔符规范化，UNC 共享根目录边界')
+
+ await open();await page.evaluate(()=>window.pickerFixture.holds.add('List:/pick/other'))
+ await edit();await field().fill('/pick/other');await field().press('Enter');await picker().locator('.picker-content[aria-busy="true"]').waitFor()
+ await field().fill('/pick');await field().press('Enter');await ready();await page.evaluate(()=>window.pickerFixture.release('List','/pick/other'));await page.waitForTimeout(40)
+ assert(await target()==='/pick','旧导航响应覆盖了更新的目标')
+ await page.evaluate(()=>{window.pickerFixture.holds.add('LoadSidebar:');window.pickerFixture.favorites=[{path:'/old',dir:true}]});await open()
+ await picker().getByRole('button',{name:'取消',exact:true}).click()
+ await page.evaluate(()=>{window.pickerFixture.holds.delete('LoadSidebar:');window.pickerFixture.favorites=[{path:'/new',dir:true}]});await open()
+ await page.evaluate(()=>window.pickerFixture.release('LoadSidebar'));await page.waitForTimeout(40)
+ assert(await picker().getByRole('button',{name:'收藏目录 /new',exact:true}).count()===1&&await picker().getByRole('button',{name:'收藏目录 /old',exact:true}).count()===0,'关闭重开后旧收藏响应覆盖新会话')
+ await page.evaluate(()=>window.pickerFixture.holds.add('List:/pick/other'));await jump('/pick')
+ await edit();await field().fill('/pick/other');await field().press('Enter');await picker().locator('.picker-content[aria-busy="true"]').waitFor()
+ await picker().getByRole('button',{name:'取消',exact:true}).click();await open('/pick');await page.evaluate(()=>window.pickerFixture.release('List','/pick/other'));await page.waitForTimeout(40)
+ assert(await target()==='/pick','关闭重开后旧导航响应覆盖新会话')
+ checks.push('编辑中更新请求使旧响应失效、关闭重开隔离目录与收藏响应')
+
+ await open(paths[12]);
+ for(const [width,height] of [[1160,760],[720,650],[390,760],[1000,420],[680,420]]){
+  await page.setViewportSize({width,height})
+  const metrics=await picker().evaluate(el=>{const r=el.getBoundingClientRect(),button=el.querySelector('.picker-footer .primary').getBoundingClientRect();return {fits:r.left>=0&&r.right<=innerWidth+1&&r.top>=0&&r.bottom<=innerHeight+1,button:button.bottom<=Math.min(innerHeight,r.bottom)+1&&button.right<=r.right,body:document.documentElement.scrollWidth<=innerWidth}})
+  assert(Object.values(metrics).every(Boolean),`选择器 ${width}×${height} 溢出或按钮不可见：${JSON.stringify(metrics)}`)
+  await edit();assert(await field().evaluate(el=>getComputedStyle(el).boxShadow==='none'),'路径编辑出现焦点光晕');await field().fill(paths[12]);await field().press('Escape')
+ }
+ await page.setViewportSize({width:1160,height:760});await page.evaluate(()=>document.documentElement.dataset.theme='dark');if(screenshots)await page.screenshot({path:screenshots+'/picker-dark.png'})
+ assert(await picker().evaluate(el=>getComputedStyle(el).backgroundColor!=='rgb(255, 255, 255)'),'选择器未继承暗色主题')
+ assert(!errors.length,errors.join('; '));assert(!(await page.evaluate(()=>window.pickerFixture.unhandled)).length,'未处理异步错误')
+ assert(!(await page.evaluate(()=>window.pickerFixture.calls)).some(call=>/Save|Transfer|Delete|Create|ChooseDirectory/.test(call.name)),'选择器执行了写入或系统选择器操作')
+ checks.push('五种窗口尺寸、长路径/编辑无外溢、暗色主题、无脚本异常和文件写入')
+ return {passed:true,checks}
+}

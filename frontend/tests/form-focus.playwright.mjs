@@ -1,10 +1,10 @@
-export default async function run(page){
+export default async function run(page,origin='http://127.0.0.1:5173'){
  const assert=(value,message)=>{if(!value)throw new Error(message)},checks=[]
  const style=locator=>locator.evaluate(el=>{const s=getComputedStyle(el);return {outline:s.outlineStyle,width:s.outlineWidth,color:s.outlineColor,border:s.borderColor,shadow:s.boxShadow}})
- const neutral=async locator=>{const s=await style(locator);assert(s.outline==='solid'&&s.width==='1px'&&s.color==='rgb(118, 118, 118)','键盘焦点没有使用细灰框：'+JSON.stringify(s))}
+ const neutral=async locator=>{const s=await style(locator);assert(s.outline==='solid'&&s.width==='1px'&&s.color==='rgb(117, 117, 128)','键盘焦点没有使用细灰框：'+JSON.stringify(s))}
  const quiet=async locator=>{const s=await style(locator);assert(s.outline==='none'&&s.shadow==='none','鼠标聚焦仍有外框或光晕：'+JSON.stringify(s))}
- await page.goto('http://127.0.0.1:5173');await page.evaluate(()=>localStorage.setItem('xfile.theme','light'))
- await page.setViewportSize({width:1000,height:680});await page.goto('http://127.0.0.1:5173/tests/archive.html?feature=archive')
+ await page.goto(origin);await page.evaluate(()=>localStorage.setItem('xfile.theme','light'))
+ await page.setViewportSize({width:1000,height:680});await page.goto(origin+'/tests/archive.html?feature=archive')
 
  await page.waitForFunction(()=>document.querySelector('.archive-page .merge-footer .primary')?.disabled===false)
  const target=page.getByRole('textbox',{name:'归档目标目录',exact:true})
@@ -13,12 +13,12 @@ export default async function run(page){
  const dialog=page.getByRole('dialog',{name:'文件类型配置',exact:true}),name=dialog.getByRole('textbox',{name:'归档目录名',exact:true}),ext=dialog.getByRole('textbox',{name:'添加匹配后缀',exact:true})
  await quiet(name);await name.click();await quiet(name)
  await page.keyboard.press('Tab');await page.keyboard.press('Shift+Tab');await neutral(name)
- await ext.click();await quiet(ext)
- assert(await dialog.locator('.extension-editor').evaluate(el=>{const s=getComputedStyle(el);return s.borderColor==='rgb(207, 207, 207)'&&s.boxShadow==='none'}),'后缀编辑器仍有蓝色边框或光晕')
+ await ext.click();await quiet(ext);await page.waitForTimeout(180)
+ assert(await dialog.locator('.extension-editor').evaluate(el=>{const s=getComputedStyle(el);return s.borderColor==='rgb(20, 86, 240)'&&s.boxShadow==='none'}),'后缀编辑器没有 F1 编辑边框或出现光晕')
  await page.keyboard.press('Shift+Tab');await page.keyboard.press('Tab');await neutral(ext)
  await name.fill('../invalid');await dialog.getByRole('button',{name:'保存配置',exact:true}).click()
- await dialog.getByRole('alert').filter({hasText:'名称无效'}).waitFor()
- assert((await style(name)).border==='rgb(177, 79, 75)','红色错误边框丢失')
+ await dialog.getByRole('alert').filter({hasText:'名称无效'}).waitFor();await page.waitForTimeout(180)
+ assert((await style(name)).border==='rgb(173, 57, 57)','红色错误边框丢失')
  await page.screenshot({path:'.playwright-mcp/form-focus-error.png'})
  await dialog.getByRole('button',{name:'取消',exact:true}).click()
  const combo=page.getByRole('combobox',{name:'主分类',exact:true})
@@ -28,8 +28,8 @@ export default async function run(page){
  await page.getByRole('button',{name:'选择目标目录',exact:true}).focus();await page.keyboard.press('Tab');await neutral(combo)
  await page.keyboard.press('ArrowDown');await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter')
  assert(await combo.textContent()==='修改日期','下拉框键盘操作失效')
- checks.push('归档输入、类型配置及后缀编辑区鼠标无外框，Tab/Shift+Tab灰色定位、错误红框、自定义下拉键盘操作')
- await page.goto('http://127.0.0.1:5173/tests/text-editor.html');await page.waitForFunction(()=>window.textFixture?.state?.path==='/text')
+ checks.push('归档输入、类型配置与后缀编辑区使用 F1 细蓝编辑边框，无光晕；Tab 灰色定位、错误红框、自定义下拉键盘操作')
+ await page.goto(origin+'/tests/text-editor.html');await page.waitForFunction(()=>window.textFixture?.state?.path==='/text')
  const list=page.locator('.file-panel.pane-active .table-scroll'),bounds=await list.boundingBox()
  await list.click({button:'right',position:{x:50,y:bounds.height-30}});await page.getByRole('menuitem',{name:'新建文本文件',exact:true}).click()
  const text=page.getByRole('textbox',{name:'文本内容',exact:true})

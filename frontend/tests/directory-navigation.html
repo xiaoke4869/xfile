@@ -37,6 +37,7 @@ await (await import('../src/main.ts')).ready
 const state=document.querySelector('#app').__vue_app__._instance.setupState
 const assert=(condition,message)=>{if(!condition)throw new Error(message)}
 const flush=async()=>{for(let i=0;i<12;i++)await nextTick()}
+const pickerReady=async()=>{await flush();for(let i=0;i<100&&document.querySelector('.directory-picker[open] .picker-content')?.getAttribute('aria-busy')==='true';i++)await new Promise(resolve=>setTimeout(resolve,10));await flush()}
 const button=(scope,text)=>[...scope.querySelectorAll('button')].find(b=>b.textContent.trim()===text)
 const menu=async name=>{button(document.querySelector('.browser-toolbar .toolbar-menus'),name).click();await flush()}
 const openJump=async()=>{await menu('操作');button(document.querySelector('[role=menu]'),'跳转目录').click();await flush()}
@@ -48,15 +49,15 @@ try{
  assert([...document.querySelectorAll('.browser-toolbar .menu-trigger')].map(b=>b.textContent).join(',')==='文件,功能,操作,查看','菜单名称错误')
  await menu('功能')
  for(const label of ['归并目录','递归提取文件','导出目录结构'])assert(button(document.querySelector('[role=menu]'),label),'功能菜单缺少 '+label)
- await state.chooseBrowse();await flush()
+ await state.chooseBrowse();await pickerReady()
  let picker=document.querySelector('.directory-picker[open]')
  assert(picker?.querySelector('h2').textContent==='打开目录','未使用项目目录选择器')
- assert(picker.querySelector('[aria-label="目标选择路径"]').value==='/home','未从当前目录开始')
+ assert(picker.querySelector('.picker-destination strong').textContent==='/home','未从当前目录开始')
  assert(!picker.textContent.includes('个项目')&&!picker.textContent.includes('来源目录'),'打开目录误用移动限制')
- picker.querySelector('[aria-label="选择目录 资料 目录"]').click();await flush()
+ picker.querySelector('[aria-label="选择目录 资料 目录"]').click();await pickerReady()
  button(picker,'打开此目录').click();await flush()
  assert(state.path==='/home/资料 目录'&&!picker.open,'选择目录未跳转')
- await state.chooseBrowse();await flush()
+ await state.chooseBrowse();await pickerReady()
  picker=document.querySelector('.directory-picker[open]');button(picker,'取消').click();await flush()
  assert(state.path==='/home/资料 目录','取消选择改变了目录')
  await openJump()
@@ -81,11 +82,12 @@ try{
  assert(!dialog.open&&state.path==='/home/Library/Application Support/apifox','主目录缩写跳转未使用绝对路径')
  await openJump();await submit('~')
  assert(!dialog.open&&state.path==='/home','单独的 ~ 无法跳转主目录')
- await state.chooseBrowse();await flush()
+ await state.chooseBrowse();await pickerReady()
  picker=document.querySelector('.directory-picker[open]')
+ picker.querySelector('[aria-label="编辑路径"]').click();await flush()
  const pickerInput=picker.querySelector('[aria-label="目标选择路径"]')
- pickerInput.value='~/Library/Application Support/apifox';pickerInput.dispatchEvent(new Event('input',{bubbles:true}));pickerInput.form.requestSubmit();await flush()
- assert(pickerInput.value==='/home/Library/Application Support/apifox'&&!button(picker,'打开此目录').disabled,'目录选择器未规范化主目录缩写')
+ pickerInput.value='~/Library/Application Support/apifox';pickerInput.dispatchEvent(new Event('input',{bubbles:true}));pickerInput.form.requestSubmit();await pickerReady()
+ assert(picker.querySelector('.picker-destination strong').textContent==='/home/Library/Application Support/apifox'&&!button(picker,'打开此目录').disabled,'目录选择器未规范化主目录缩写')
  button(picker,'打开此目录').click();await flush()
  assert(state.path==='/home/Library/Application Support/apifox','目录选择器确认后路径错误')
  assert(!calls.some(c=>c.name==='ChooseDirectory'),'打开目录仍调用原生选择器')

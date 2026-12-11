@@ -10,9 +10,9 @@
         <key>CFBundleIdentifier</key>
             <string>io.xfile.desktop</string>
         <key>CFBundleVersion</key>
-            <string>0.0.3</string>
+            <string>0.0.3a1</string>
         <key>CFBundleGetInfoString</key>
-            <string>本地文件浏览与批量归并</string>
+            <string>本地文件浏览与批量归并 — 0.0.3-alpha.1</string>
         <key>CFBundleShortVersionString</key>
             <string>0.0.3</string>
         <key>CFBundleIconFile</key>

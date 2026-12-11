@@ -1,0 +1,58 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><title>本地磁盘检查</title></head><body><div id="app"></div><script type="module">
+import {setTransport} from '@wailsio/runtime'
+import {mockSidebar} from './sidebar-fixture.mjs'
+window.webkit={messageHandlers:{external:{postMessage(){}}}}
+const params=new URLSearchParams(location.search),platform=params.get('platform')||'windows',home=platform==='windows'?'C:\\Users\\mico':'/Users/mico'
+Object.defineProperty(navigator,'platform',{value:platform==='windows'?'Win32':'MacIntel',configurable:true})
+const disks=platform==='darwin'?(params.has('many')?Array.from({length:26},(_,i)=>({name:i===0?'Macintosh HD':`磁盘 ${i}`,path:i===0?'/':`/Volumes/Disk ${i}`})):[{name:'Macintosh HD',path:'/'},{name:'工作资料',path:'/Volumes/工作资料'},{name:'USB',path:'/Volumes/USB'},{name:'项目与团队共享归档资料',path:'/Volumes/项目与团队共享归档资料'}]):Array.from({length:params.has('many')?26:4},(_,i)=>{const letter=String.fromCharCode((params.has('many')?65:67)+i);return {name:`本地磁盘 (${letter}:)`,path:letter+':\\'}})
+const f=window.diskFixture={calls:[],unhandled:[],disks:params.has('empty')?[]:disks,error:params.has('error')?'permission denied':'',hold:params.has('hold'),pending:[],denied:new Set(),home}
+if(platform==='darwin'&&params.has('images')){disks[1].diskImage=true;disks[3].diskImage=true;disks[2].name='USB Installer'}
+f.holdEject=false;f.pendingEject=[];f.ejectError='';f.ejectPaths=[disks[1].path,disks[3].path]
+f.details=Object.fromEntries(disks.map((disk,i)=>[disk.path,{...disk,name:platform==='darwin'?disk.name:i===0?'Windows (C:)':i===1?'新加卷 (D:)':disk.name,capacityKnown:true,totalBytes:(i===0?350:602)*1024**3,freeBytes:(i===0?195:288)*1024**3}]))
+f.holdDetails=false;f.pendingDetails=[];f.detailErrors=new Set();f.holdList=new Set();f.pendingList=[]
+addEventListener('unhandledrejection',event=>f.unhandled.push(String(event.reason)))
+setTransport({async call(object,method,windowName,request){
+ if(object!==0)return
+ const name=request.methodName.split('.').pop(),args=request.args;f.calls.push({name,args})
+ const sidebar=mockSidebar(request);if(sidebar)return sidebar.value
+ if(name==='RecordSystemLog')return
+ if(name==='Home')return {home,locations:[{name:'个人目录',path:home},{name:'桌面',path:home+(platform==='windows'?'\\Desktop':'/Desktop')}],platform}
+ if(name==='Tasks')return []
+ if(name==='LocalDisks'){
+  const snapshot=structuredClone(f.disks)
+  if(f.hold)await new Promise(resolve=>f.pending.push(resolve))
+  if(f.error)throw new Error(f.error)
+  return snapshot
+ }
+ if(name==='EjectDiskImage'){
+  if(f.holdEject)await new Promise(resolve=>f.pendingEject.push(resolve))
+  if(f.ejectError)throw new Error(f.ejectError)
+  f.disks=f.disks.filter(disk=>!f.ejectPaths.includes(disk.path))
+  return f.ejectPaths
+ }
+ if(name==='DiskHealth'){
+  const data=structuredClone(f.health||{path:args[0],devices:[{device:'PhysicalDrive0',status:'ready',message:'',fields:[{key:'model',label:'型号',value:'Fixture NVMe'},{key:'used',label:'寿命已消耗',value:'150%'},{key:'hours',label:'通电时间',value:'0'},{key:'read',label:'累计读取',value:'18446744073709551616000 B'}]}]})
+  if(f.holdHealth)await new Promise(resolve=>(f.pendingHealth||=[]).push(resolve))
+  if(f.healthError)throw Error(f.healthError)
+  return data
+ }
+ if(name==='LocalDisk'){
+  const data=structuredClone(f.details[args[0]]),failed=f.detailErrors.has(args[0])
+  if(f.holdDetails)await new Promise(resolve=>f.pendingDetails.push({path:args[0],resolve}))
+  if(failed)throw new Error('permission denied')
+  return data
+ }
+ if(name==='List'){
+  if(f.holdList.has(args[0]))await new Promise(resolve=>f.pendingList.push(resolve))
+  if(f.denied.has(args[0]))throw new Error('permission denied')
+  const path=args[0]+(args[0].endsWith('\\')||args[0].endsWith('/')?'':platform==='windows'?'\\':'/')+'Projects'
+  return [{path,name:'Projects',dir:true,link:false,size:0,modified:0}]
+ }
+ if(name==='EntryInfo')return {path:args[0],name:'Projects',dir:true,link:false,size:0,modified:0}
+ if(name==='FavoriteEntries')return {entries:args[0].map(path=>({path,name:path.split(/[\\/]/).pop(),dir:true,link:false,size:0,modified:0})),issues:[]}
+ throw new Error('Unexpected method '+name)
+}})
+await (await import('../src/main.ts')).ready
+f.state=document.querySelector('#app').__vue_app__._instance.setupState
+if(params.has('computer'))f.state.showComputer()
+</script></body></html>

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XFile · 全局搜索窗口预览</title>
+<style>
+:root{color-scheme:light;--canvas:#ededf0;--panel:#fff;--bar:#f5f5f5;--line:#d9d9de;--text:#242426;--muted:#6b6b73;--subtle:#f0f0f2;--hover:#f2f2f4;--selected:#e7edf5;--selected-text:#304d70;--focus:#757580;--folder:#9c8052}
+:root[data-theme=dark]{color-scheme:dark;--canvas:#17181b;--panel:#202124;--bar:#25262a;--line:#41454d;--text:#e8eaed;--muted:#a6abb4;--subtle:#2c2e33;--hover:#303238;--selected:#344358;--selected-text:#e3eaf4;--focus:#a6abb4;--folder:#c8ac7a}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--canvas);color:var(--text);font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer}button:disabled{cursor:default;opacity:.45}button,input,select{outline:none}button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:1px solid var(--focus);outline-offset:2px}
+button{border:1px solid var(--line);border-radius:5px;padding:5px 12px;background:var(--panel)}button:hover:not(:disabled){background:var(--hover)}svg{width:16px;height:16px;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.preview-tools{max-width:1040px;margin:16px auto 10px;display:flex;align-items:center;gap:16px;color:var(--muted);font-size:12px;padding:0 2px}.preview-tools>span{margin-right:auto}.preview-tools label{display:flex;align-items:center;gap:6px}.preview-tools select{border:0;background:transparent;padding:3px;cursor:pointer}
+.window{max-width:1040px;height:calc(100dvh - 76px);min-height:480px;max-height:800px;margin:0 auto 22px;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.workspace-header{position:relative;display:flex;align-items:center;min-height:60px;padding:12px 20px 12px 104px;background:var(--bar);border-bottom:1px solid var(--line);flex-shrink:0}.workspace-header h1{font-size:16px;letter-spacing:0;font-weight:600;margin:0}.traffic-lights{position:absolute;left:20px;display:flex;gap:8px}.traffic-lights i{width:12px;height:12px;border-radius:50%;background:#ff5f57;border:1px solid #e94b44}.traffic-lights i:nth-child(2){background:#febc2e;border-color:#e6a526}.traffic-lights i:nth-child(3){background:#28c840;border-color:#1eae34}
+.win-controls{display:none;margin-left:auto;align-self:stretch;align-items:center;gap:28px;padding:0 2px 0 24px}.win-controls svg{width:12px;height:12px}.windows .workspace-header{padding-left:20px}.windows .traffic-lights{display:none}.windows .win-controls{display:flex}
+.content{display:flex;flex:1;min-height:0;flex-direction:column}.search-area{padding:16px 20px 8px;flex-shrink:0}.search-field{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:6px;min-height:36px;padding:0 7px 0 11px}.search-field>svg{color:var(--muted)}.search-field input{background:transparent;border:0;flex:1;min-width:0;padding:7px 0;line-height:20px}.search-field input:focus-visible{outline-offset:0}.icon-button{border:0;background:transparent;padding:5px;display:inline-flex;align-items:center;justify-content:center;color:var(--muted)}.icon-button[aria-expanded=true]{background:var(--subtle);color:var(--text)}
+.filters{display:grid;grid-template-columns:130px 1fr 130px 1.4fr;gap:12px;padding:6px 20px 12px}.filters label{font-size:12px;color:var(--muted);display:grid;gap:5px;min-width:0}.filters select,.filters input{width:100%;height:30px;padding:4px 7px;border:1px solid var(--line);border-radius:4px;background:var(--panel);color:var(--text)}
+.scan-status{display:flex;align-items:center;gap:12px;padding:0 20px 10px;min-height:34px;flex-shrink:0;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}.scan-toggle{display:flex;align-items:center;gap:7px;border:0;background:transparent;padding:3px 0;color:var(--muted)}.scan-toggle:hover:not(:disabled){background:transparent;color:var(--text)}.scan-toggle .chevron{width:12px;height:12px;transition:transform .15s}.scan-toggle[aria-expanded=true] .chevron{transform:rotate(90deg)}.status-dot{width:6px;height:6px;border-radius:50%;background:#8b929e;margin-right:1px}.text-button{border:0;background:transparent;color:var(--muted);padding:3px 0;font-size:12px}.index-settings{margin-left:auto;display:flex;align-items:center;gap:5px}.index-settings svg{width:14px;height:14px}
+.scan-list{padding:0 20px 10px;flex-shrink:0}.scan-row{display:grid;grid-template-columns:minmax(0,1fr) 48px 88px 100px 44px;gap:14px;align-items:center;min-height:32px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}.path{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.scan-row>span:not(:first-child){text-align:right}.skip{border:0;background:var(--subtle);color:var(--muted);padding:3px 9px;font-size:12px;border-radius:4px}.scan-row.skipped .path{text-decoration:line-through;opacity:.7}.scan-row.skipped .skip{padding-left:3px;padding-right:3px}
+.results{flex:1;min-height:0;display:flex;flex-direction:column}.result-head,.result-row{display:grid;grid-template-columns:minmax(170px,1fr) minmax(200px,1.6fr) 64px;gap:20px;padding:0 20px;align-items:center}.result-head{height:32px;flex-shrink:0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--bar);color:var(--muted);font-size:12px}.result-list{flex:1;min-height:0;overflow:auto}.result-row{height:36px;cursor:default;outline-offset:-2px}.result-row:hover{background:var(--hover)}.result-row[aria-selected=true]{background:var(--selected);color:var(--selected-text)}.result-name{display:flex;gap:8px;align-items:center;min-width:0}.result-name span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.result-name svg{color:var(--muted)}.result-name svg.folder{color:var(--folder)}.result-location,.result-type{color:var(--muted);font-size:12px}.result-row[aria-selected=true] .result-location,.result-row[aria-selected=true] .result-type{color:inherit}.empty{padding:50px 20px;color:var(--muted);text-align:center}
+.footer{display:flex;gap:8px;align-items:center;min-height:54px;border-top:1px solid var(--line);padding:10px 20px;flex-shrink:0}.footer button{font-size:12px;padding:5px 10px}.count{color:var(--muted);font-size:12px;margin-left:auto;font-variant-numeric:tabular-nums}.footer .page{padding:3px 7px;color:var(--muted)}
+dialog{width:540px;max-width:calc(100vw - 40px);background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:20px}dialog::backdrop{background:#0004}.dialog-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}.dialog-header h2{font-size:15px;margin:0}.settings-heading{font-size:12px;color:var(--muted);margin:20px 0 6px}.settings-path{padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.dialog-footer{display:flex;justify-content:flex-end;margin-top:20px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media(max-width:1080px){.preview-tools,.window{margin-left:16px;margin-right:16px}}@media(max-width:760px){.scan-row{gap:8px;grid-template-columns:minmax(0,1fr) 40px 72px 82px 44px}.filters{grid-template-columns:1fr 1fr}.result-head,.result-row{grid-template-columns:minmax(160px,1fr) minmax(120px,1.3fr) 48px;gap:12px}.footer{flex-wrap:wrap}.preview-tools{gap:8px}.preview-tools>span{font-size:11px}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<svg class="sr-only" aria-hidden="true"><defs>
+ <symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></symbol>
+ <symbol id="filter" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></symbol>
+ <symbol id="chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+ <symbol id="file" viewBox="0 0 24 24"><path d="M14 3H6v18h12V7zM14 3v5h4M9 12h6M9 16h6"/></symbol>
+ <symbol id="folder" viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v12H3z"/></symbol>
+ <symbol id="settings" viewBox="0 0 24 24"><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1M5.6 18.4l2.1-2.1m8.6-8.6 2.1-2.1"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></symbol>
+</defs></svg>
+<div class="preview-tools"><span>全局搜索 · 窗口布局预览</span><label>平台<select id="platform"><option value="mac">macOS</option><option value="windows">Windows</option></select></label><label>外观<select id="theme"><option value="light">浅色</option><option value="dark">深色</option></select></label></div>
+<main class="window" id="window" aria-labelledby="window-title">
+ <header class="workspace-header">
+  <div class="traffic-lights" aria-hidden="true"><i></i><i></i><i></i></div>
+  <h1 id="window-title">全局搜索</h1>
+  <div class="win-controls" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 8h12"/></svg><svg viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10"/></svg><svg viewBox="0 0 16 16"><path d="m3 3 10 10M13 3 3 13"/></svg></div>
+ </header>
+ <div class="content">
+  <div class="search-area"><div class="search-field"><svg aria-hidden="true"><use href="#search"/></svg><input id="query" type="search" aria-label="搜索文件或文件夹" placeholder="搜索文件或文件夹" value="合同" autocomplete="off"><button class="icon-button" id="filter-toggle" aria-label="搜索筛选" aria-expanded="false" aria-controls="filters"><svg aria-hidden="true"><use href="#filter"/></svg></button></div></div>
+  <div class="filters" id="filters" hidden><label>类型<select id="kind"><option value="all">文件与文件夹</option><option value="file">仅文件</option><option value="folder">仅文件夹</option></select></label><label>范围<select id="scope"><option value="all">全部索引范围</option><option value="Documents">Documents</option><option value="Projects">Projects</option></select></label><label>扩展名<input id="extension" placeholder="如 pdf, docx"></label><label>子目录<input id="directory" placeholder="完整目录路径"></label></div>
+  <div class="scan-status"><button id="scan-toggle" class="scan-toggle" aria-expanded="false" aria-controls="scan-list"><svg class="chevron" aria-hidden="true"><use href="#chevron"/></svg><span class="status-dot" aria-hidden="true"></span>正在建立索引</button><span>112,486 项</span><button class="text-button index-settings" id="settings-open"><svg aria-hidden="true"><use href="#settings"/></svg>索引设置</button></div>
+  <section id="scan-list" class="scan-list" aria-label="最近 5 个扫描目录" hidden></section>
+  <section class="results" aria-label="搜索结果"><div class="result-head" aria-hidden="true"><span>名称</span><span>所在目录</span><span>类型</span></div><div id="results" class="result-list" role="listbox" aria-label="搜索结果列表"></div></section>
+  <footer class="footer"><button id="open-action" disabled>打开</button><button id="locate-action" disabled>在主窗口定位</button><button id="copy-action" disabled>复制路径</button><span class="count" id="count" role="status"></span><button class="page" disabled aria-label="上一页">‹</button><button class="page" disabled aria-label="下一页">›</button></footer>
+ </div>
+</main>
+<dialog id="settings" aria-labelledby="settings-title"><div class="dialog-header"><h2 id="settings-title">索引设置</h2><button class="icon-button" id="settings-close" aria-label="关闭索引设置">×</button></div><div class="settings-heading">索引范围</div><div id="roots"></div><div class="settings-heading">跳过目录</div><div id="skips"></div><div class="dialog-footer"><button id="settings-done">完成</button></div></dialog>
+<div class="sr-only" id="feedback" role="status" aria-live="polite"></div>
+<script>
+(() => {
+ const $=id=>document.getElementById(id);
+ const icon=(id,cls='')=>`<svg class="${cls}" aria-hidden="true"><use href="#${id}"/></svg>`;
+ const escape=s=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const source=[['2026 年度服务合同.pdf','Documents/工作/合同','file'],['采购合同（已签署）.pdf','Documents/工作/采购','file'],['合同模板.docx','Documents/模板','file'],['合同台账.xlsx','Documents/工作/合同','file'],['项目合作合同.docx','Projects/XFile/资料','file'],['合同附件','Documents/工作/合同','folder'],['历史合同','Documents/归档','folder'],['合同审批流程.md','Projects/XFile/docs','file']];
+ const scans=[['Projects/website/node_modules',24,1836,28742],['Documents/设计素材',18,214,3826],['Projects/XFile',12,146,1230],['Downloads/归档资料',8,23,318],['Documents/工作',5,68,914]];
+ let selected=-1,skipped=new Set();
+ const path=p=>$('platform').value==='mac'?'/Users/mico/'+p:'C:\\Users\\mico\\'+p.replaceAll('/','\\');
+ function renderScans(){
+  $('scan-list').innerHTML=scans.map(([p,sec,dirs,files],i)=>`<div class="scan-row ${skipped.has(i)?'skipped':''}"><span class="path" title="${escape(path(p))}">${escape(path(p))}</span><span aria-label="扫描时长">00:${String(sec).padStart(2,'0')}</span><span>${dirs.toLocaleString()} 目录</span><span>${files.toLocaleString()} 文件</span><button class="skip" data-skip="${i}" aria-label="跳过 ${escape(path(p))}" ${skipped.has(i)?'disabled':''}>${skipped.has(i)?'已跳过':'跳过'}</button></div>`).join('');
+ }
+ function render(){
+  const words=$('query').value.trim().toLowerCase().split(/\s+/).filter(Boolean),exts=$('extension').value.toLowerCase().split(/[,，\s]+/).map(x=>x.replace(/^\./,'')).filter(Boolean);
+  const entries=source.map((r,i)=>({r,i})).filter(({r:[name,parent,kind]})=>words.every(w=>name.toLowerCase().includes(w))&&($('kind').value==='all'||$('kind').value===kind)&&($('scope').value==='all'||parent.startsWith($('scope').value))&&(!exts.length||exts.includes(name.split('.').at(-1)))&&(!$('directory').value||path(parent).startsWith($('directory').value))&&!scans.some(([p],i)=>skipped.has(i)&&(parent===p||parent.startsWith(p+'/'))));
+  if(!entries.some(x=>x.i===selected))selected=-1;
+  $('results').innerHTML=entries.length?entries.map(({r:[name,parent,kind],i})=>`<div class="result-row" role="option" tabindex="0" aria-selected="${selected===i}" data-index="${i}"><span class="result-name">${icon(kind==='folder'?'folder':'file',kind==='folder'?'folder':'')}<span>${escape(name)}</span></span><span class="result-location path" title="${escape(path(parent))}">${escape(path(parent))}</span><span class="result-type">${kind==='folder'?'文件夹':'文件'}</span></div>`).join(''):'<div class="empty">没有匹配的项目</div>';
+  $('count').textContent=`共 ${entries.length} 项`;
+  ['open-action','locate-action','copy-action'].forEach(id=>$(id).disabled=selected<0);
+  $('open-action').textContent=selected>=0&&source[selected][2]==='folder'?'进入目录':'打开';
+ }
+ $('scan-toggle').onclick=()=>{const open=$('scan-list').hidden;$('scan-list').hidden=!open;$('scan-toggle').setAttribute('aria-expanded',String(open))};
+ $('filter-toggle').onclick=()=>{const open=$('filters').hidden;$('filters').hidden=!open;$('filter-toggle').setAttribute('aria-expanded',String(open))};
+ $('filters').onkeydown=e=>{if(e.key==='Escape'){$('filters').hidden=true;$('filter-toggle').setAttribute('aria-expanded','false');$('filter-toggle').focus()}};
+ $('scan-list').onclick=e=>{const button=e.target.closest('[data-skip]');if(!button)return;const i=Number(button.dataset.skip);skipped.add(i);renderScans();render();$('feedback').textContent='已跳过 '+path(scans[i][0])};
+ $('results').onclick=e=>{const row=e.target.closest('[data-index]');if(row){selected=Number(row.dataset.index);render();$('results').querySelector(`[data-index="${selected}"]`).focus()}};
+ $('results').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.target.closest('[data-index]')?.click()}};
+ ['query','kind','scope','extension','directory'].forEach(id=>$(id).addEventListener('input',render));
+ $('platform').onchange=()=>{$('window').classList.toggle('windows',$('platform').value==='windows');skipped.clear();renderScans();render()};
+ $('theme').onchange=()=>document.documentElement.dataset.theme=$('theme').value;
+ $('settings-open').onclick=()=>{const paths=['Documents','Projects'];$('roots').innerHTML=paths.map(p=>`<div class="settings-path">${escape(path(p))}</div>`).join('');const rules=[$('platform').value==='mac'?'/Applications':'C:\\Program Files',$('platform').value==='mac'?'/System':'C:\\Windows',...Array.from(skipped,i=>path(scans[i][0]))];$('skips').innerHTML=rules.map(p=>`<div class="settings-path">${escape(p)}</div>`).join('');$('settings').showModal()};
+ ['settings-close','settings-done'].forEach(id=>$(id).onclick=()=>$('settings').close());
+ ['open-action','locate-action','copy-action'].forEach(id=>$(id).onclick=()=>{$('feedback').textContent='布局预览：'+$(id).textContent+' '+source[selected][0]});
+ renderScans();render();
+})();
+</script>
+</body>
+</html>

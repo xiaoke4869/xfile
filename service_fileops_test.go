@@ -210,3 +210,31 @@ func TestRenameServiceProtectionAndPreviewLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestDirectoryTreeMeasurementTransport(t *testing.T) {
+	root := t.TempDir()
+	child := filepath.Join(root, "child")
+	if err := os.Mkdir(child, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(child, "file"), []byte("content"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(root, "missing")
+	s := &FileService{tasksPath: filepath.Join(t.TempDir(), "logs")}
+	result := s.MeasureDirectoryTree(context.Background(), root, "directory-count:tree", []string{child, missing})
+	if result.Error != "" || result.Bytes != 7 || result.Directories[child].Bytes != 7 || result.Directories[child].Error != "" || result.Directories[missing].Error == "" {
+		t.Fatalf("measurement: %+v", result)
+	}
+	data, err := json.Marshal(result)
+	var payload DirectoryMeasurement
+	if err != nil || json.Unmarshal(data, &payload) != nil || payload.Directories[child].Bytes != 7 || payload.Directories[missing].Error == "" {
+		t.Fatalf("tree transport: %s %v", data, err)
+	}
+	if result := s.MeasureDirectoryTree(context.Background(), root, "invalid", []string{child}); result.Error == "" {
+		t.Fatal("invalid event accepted")
+	}
+	if _, err := os.Stat(s.tasksPath); !os.IsNotExist(err) {
+		t.Fatalf("measurement created task logs: %v", err)
+	}
+}

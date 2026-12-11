@@ -65,8 +65,8 @@ const finish=async(failed='')=>{
  logs[0]=task;publish(task);job.resolve({folder:folder.path,items});await flush();return folder.path
 }
 const reset=async()=>{listing=[...initial];failCreate=false;await state.navigate('/group');await flush()}
-window.groupSelectionFixture={state,reset,finish,calls}
-try{
+window.groupSelectionFixture={state,reset,finish,calls,initial,start,flush,setFailCreate:value=>{failCreate=value},setListing:items=>{listing=items}}
+if(!new URLSearchParams(location.search).has('manual'))try{
  await flush()
  await context([initial[0]]);assert(!action(),'单目录显示多选入口');await close()
  await context([initial[2]]);assert(!action(),'单文件显示多选入口');await close()

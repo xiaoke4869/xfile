@@ -17,6 +17,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"xfile/internal/core"
+	"xfile/internal/search"
 )
 
 type mergePreviewState struct {
@@ -30,6 +31,12 @@ type mergePreviewState struct {
 }
 
 type FileService struct {
+	searchMu          sync.Mutex
+	searchEngine      *search.Engine
+	searchLocation    *SearchLocation
+	fileClipboard     FileClipboard
+	clipboardRevision uint64
+	clipboardInfo     map[string]os.FileInfo
 	mergePreviewState
 	mergePreviews          map[string]*mergePreviewState
 	windowMu               sync.Mutex
@@ -76,9 +83,11 @@ type Location struct {
 	Path string `json:"path"`
 }
 type HomeInfo struct {
-	Home      string     `json:"home"`
-	Locations []Location `json:"locations"`
-	Separator string     `json:"separator"`
+	Home           string          `json:"home"`
+	Locations      []Location      `json:"locations"`
+	Separator      string          `json:"separator"`
+	Platform       string          `json:"platform"`
+	SearchLocation *SearchLocation `json:"searchLocation,omitempty"`
 }
 
 func (s *FileService) Home() (HomeInfo, error) {
@@ -93,14 +102,18 @@ func (s *FileService) Home() (HomeInfo, error) {
 			locations = append(locations, Location{x.name, p})
 		}
 	}
-	return HomeInfo{home, locations, string(filepath.Separator)}, nil
+	return HomeInfo{Home: home, Locations: locations, Separator: string(filepath.Separator), Platform: runtime.GOOS, SearchLocation: s.takeSearchLocation()}, nil
 }
 func (s *FileService) List(path string) ([]core.Entry, error) {
+	return s.list(path, core.ReadDirectory)
+}
+
+func (s *FileService) list(path string, readDir func(string) ([]os.DirEntry, error)) ([]core.Entry, error) {
 	p, e := core.Canonical(path)
 	if e != nil {
 		return nil, e
 	}
-	entries, e := os.ReadDir(p)
+	entries, e := readDir(p)
 	if e != nil {
 		return nil, e
 	}
@@ -108,7 +121,8 @@ func (s *FileService) List(path string) ([]core.Entry, error) {
 	for _, d := range entries {
 		i, e := d.Info()
 		if e != nil {
-			return nil, e
+			s.RecordSystemLog("warning", "List", filepath.Join(p, d.Name())+": "+e.Error(), "")
+			continue
 		}
 		out = append(out, core.Entry{Path: filepath.Join(p, d.Name()), Name: d.Name(), Dir: d.IsDir(), Size: i.Size(), Modified: i.ModTime().UnixMilli(), Link: d.Type()&os.ModeSymlink != 0})
 	}
@@ -443,6 +457,9 @@ func (s *FileService) exportReports(window application.Window, taskID string) (s
 func (s *FileService) exportReportFiles(task core.Task, dest string) error {
 	taskID := task.ID
 	names := []string{"report.md", "summary.json"}
+	if task.Rollback != nil {
+		names = append(names, "rollback.md")
+	}
 	if task.Operation == "" {
 		names = append(names, "moves.csv", "renames.csv", "directory-names.csv", "operations.jsonl")
 	} else if task.Operation == "compare_merge" {
@@ -451,6 +468,10 @@ func (s *FileService) exportReportFiles(task core.Task, dest string) error {
 	var missing []string
 	for _, name := range names {
 		b, e := os.ReadFile(filepath.Join(s.tasksPath, taskID, name))
+		if name == "rollback.md" && os.IsNotExist(e) {
+			missing = append(missing, name)
+			continue
+		}
 		if task.Operation == "compare_merge" && name != "summary.json" && os.IsNotExist(e) {
 			missing = append(missing, name)
 			continue
@@ -536,20 +557,42 @@ func (s *FileService) DirectoryText(path string, hidden bool) (string, error) {
 	return core.DirectoryText(context.Background(), path, hidden)
 }
 
-func (s *FileService) ExportDirectoryText(source string, hidden bool) (string, error) {
-	return s.exportDirectoryText(nil, source, hidden)
+func (s *FileService) DirectoryEntries(path string, hidden bool) ([]core.DirectoryEntry, error) {
+	return core.DirectoryEntries(context.Background(), path, hidden)
 }
-func (s *FileService) exportDirectoryText(window application.Window, source string, hidden bool) (string, error) {
+
+func (s *FileService) DirectoryPreview(path string, hidden, table bool, options core.DirectoryExportOptions) (core.DirectoryPreview, error) {
+	return core.PreviewDirectory(context.Background(), path, hidden, table, options)
+}
+
+func (s *FileService) ExportDirectoryText(source string, hidden bool, options core.DirectoryExportOptions) (string, error) {
+	return s.exportDirectory(nil, source, hidden, false, options)
+}
+func (s *FileService) ExportDirectoryCSV(source string, hidden bool, options core.DirectoryExportOptions) (string, error) {
+	return s.exportDirectory(nil, source, hidden, true, options)
+}
+func (s *FileService) exportDirectory(window application.Window, source string, hidden, table bool, options core.DirectoryExportOptions) (string, error) {
+	if table {
+		if _, err := options.ColumnIDs(); err != nil {
+			return "", err
+		}
+	}
 	root, err := core.Canonical(source)
 	if err != nil {
 		return "", err
 	}
-	destination, err := s.app.Dialog.SaveFile().AttachToWindow(window).SetFilename(filepath.Base(root)+"-目录结构.txt").AddFilter("文本文件", "*.txt").CanCreateDirectories(true).PromptForSingleSelection()
+	extension, suffix, filter := ".txt", "-目录结构", "文本文件"
+	write := core.WriteDirectoryText
+	if table {
+		extension, suffix, filter = ".csv", "-目录结构", "表格文件"
+		write = core.WriteDirectoryCSV
+	}
+	destination, err := s.app.Dialog.SaveFile().AttachToWindow(window).SetFilename(filepath.Base(root)+suffix+extension).AddFilter(filter, "*"+extension).CanCreateDirectories(true).PromptForSingleSelection()
 	if err != nil || destination == "" {
 		return "", err
 	}
-	if !strings.EqualFold(filepath.Ext(destination), ".txt") {
-		destination += ".txt"
+	if !strings.EqualFold(filepath.Ext(destination), extension) {
+		destination += extension
 	}
 	journal, err := core.Canonical(s.tasksPath)
 	if err != nil {
@@ -563,7 +606,7 @@ func (s *FileService) exportDirectoryText(window application.Window, source stri
 		return "", errors.New("不能导出到 XFile 任务日志范围内")
 	}
 	_, err = s.fileOperation("export_directory", []string{root}, destination, func() (core.OperationResult, error) {
-		if err := core.WriteDirectoryText(context.Background(), root, destination, hidden); err != nil {
+		if err := write(context.Background(), root, destination, hidden, options); err != nil {
 			return core.OperationResult{}, fmt.Errorf("保存失败，已有文件不会覆盖，请另选文件名：%w", err)
 		}
 		return core.OperationResult{Items: []core.OperationItem{{Source: root, Target: destination}}}, nil

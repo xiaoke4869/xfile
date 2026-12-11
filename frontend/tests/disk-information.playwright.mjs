@@ -1,0 +1,30 @@
+export default async function(page,origin='http://127.0.0.1:5173'){
+ const assert=(ok,message)=>{if(!ok)throw Error(message)}
+ const dialog=()=>page.getByRole('dialog',{name:'磁盘详细信息',exact:true})
+ async function open(index=0){await page.locator('.drive-card').nth(index).click({button:'right'});await page.getByRole('menuitem',{name:'详细信息',exact:true}).click()}
+ await page.goto(origin+'/tests/local-disks.html?computer=1')
+ await page.locator('.drive-card').first().waitFor()
+ await open();await dialog().getByText('Fixture NVMe',{exact:true}).waitFor()
+ assert(await dialog().getByText('150%',{exact:true}).count()===1,'endurance capped')
+ assert(await dialog().locator('dd').filter({hasText:/^0$/}).count()===1,'valid zero lost')
+ assert(await dialog().getByText('未提供',{exact:true}).count()>0,'missing field fabricated')
+ assert(await dialog().locator('dd').filter({hasText:/PiB|EiB/}).count()===1,'large counter not formatted')
+ await page.setViewportSize({width:440,height:520})
+ assert(await dialog().evaluate(e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight}),'dialog exceeds viewport')
+ await page.screenshot({path:'/tmp/xfile-disk-information.png'})
+ await page.keyboard.press('Escape');await dialog().waitFor({state:'hidden'})
+ assert(await page.locator('.drive-card').first().evaluate(e=>e===document.activeElement),'focus not restored')
+ await page.evaluate(()=>{window.diskFixture.holdHealth=true})
+ await open();await dialog().getByText('正在读取原生设备信息…').waitFor()
+ await page.keyboard.press('Escape')
+ await page.evaluate(()=>{window.diskFixture.holdHealth=false;window.diskFixture.health={devices:[{device:'OtherDisk',status:'permission',message:'权限不足',fields:[]}]}})
+ await open(1);await dialog().getByRole('heading',{name:'OtherDisk'}).waitFor()
+ await page.evaluate(()=>window.diskFixture.pendingHealth.splice(0).forEach(resolve=>resolve()))
+ await page.waitForTimeout(100)
+ assert(await dialog().getByText('Fixture NVMe',{exact:true}).count()===0,'stale response overwrote target')
+ await page.evaluate(()=>window.diskFixture.healthError='读取失败测试')
+ await dialog().getByRole('button',{name:'刷新',exact:true}).click()
+ await dialog().getByRole('alert').waitFor()
+ await page.keyboard.press('Escape')
+ return ['健康数据、合法零、缺失字段、大数、窄窗口、焦点恢复、迟到响应、刷新错误']
+}

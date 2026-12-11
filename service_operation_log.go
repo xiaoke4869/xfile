@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -62,7 +63,20 @@ func (s *FileService) fileOperation(kind string, paths []string, target string, 
 		}
 	}
 	t.Phase = "已结束"
+	if kind == "rename" || kind == "move" {
+		checking := t
+		checking.Status, checking.Phase = "running", "记录回滚校验信息"
+		s.publishFileTask(checking)
+		for i := range t.Items {
+			item := &t.Items[i]
+			if item.Changed && item.Error == "" {
+				// A missing digest deliberately makes this task ineligible for rollback.
+				item.Fingerprint, _ = core.OperationFingerprint(context.Background(), item.Target)
+			}
+		}
+	}
 	t.Finished = time.Now()
+	populateTaskSummary(&t)
 	if err := core.AtomicJSON(filepath.Join(t.Directory, "summary.json"), t); err != nil {
 		t.Status = "needs_review"
 		t.Error = errors.Join(operationErr, err).Error()
@@ -79,12 +93,18 @@ func (s *FileService) fileOperation(kind string, paths []string, target string, 
 	if err := os.WriteFile(filepath.Join(t.Directory, "report.md"), []byte(report.String()), 0600); err != nil {
 		t.Status = "needs_review"
 		t.Error = errors.Join(operationErr, err).Error()
+		_ = core.AtomicJSON(filepath.Join(t.Directory, "summary.json"), t)
 		return result, errors.Join(operationErr, fmt.Errorf("文件操作和结果已保存，但生成报告失败：%w", err))
 	}
 	return result, operationErr
 }
 
 func (s *FileService) publishFileTask(t core.Task) {
+	populateTaskSummary(&t)
+	if t.Rollback != nil {
+		snapshot := *t.Rollback
+		t.Rollback = &snapshot
+	}
 	// List/detail endpoints retain full results; live notifications only need a summary.
 	t.Items = nil
 	s.mu.Lock()
@@ -96,6 +116,33 @@ func (s *FileService) publishFileTask(t core.Task) {
 }
 
 func (s *FileService) normalizeTask(t *core.Task) {
+	populateTaskSummary(t)
+	if t.Rollback != nil && t.Rollback.Status == "running" {
+		s.mu.Lock()
+		active := s.fileOperationRunning && s.fileOperationID == t.ID
+		s.mu.Unlock()
+		if !active {
+			t.Rollback.Status = "interrupted"
+			t.Rollback.Error = "回滚意外中断，可重新检查剩余项目"
+			completed, total := 0, 0
+			for _, item := range t.Items {
+				if item.Changed && item.Error == "" {
+					total++
+					if item.RollbackState == "completed" {
+						completed++
+					}
+				}
+				if item.RollbackState == "in_progress" || item.RollbackState == "needs_review" {
+					t.Rollback.Status = "needs_review"
+					t.Rollback.Error = "回滚意外中断，部分项目结果不确定，请手动核对文件"
+				}
+			}
+			// The final per-item checkpoint can precede the final status checkpoint.
+			if t.Rollback.Status != "needs_review" && total > 0 && completed == total && t.Rollback.Completed == total {
+				t.Rollback.Status, t.Rollback.Error = "completed", ""
+			}
+		}
+	}
 	if t.Status != "running" {
 		return
 	}
@@ -126,8 +173,37 @@ func (s *FileService) readTask(id string) (core.Task, error) {
 	if err = json.Unmarshal(b, &t); err != nil {
 		return t, err
 	}
+	if t.ID != id {
+		return core.Task{}, errors.New("日志标识不匹配")
+	}
+	t.Directory = filepath.Join(s.tasksPath, id)
 	s.normalizeTask(&t)
 	return t, nil
+}
+
+func populateTaskSummary(t *core.Task) {
+	if len(t.Items) > 0 {
+		t.Source, t.Target = t.Items[0].Source, t.Items[0].Target
+		var paths []string
+		for _, item := range t.Items {
+			paths = append(paths, item.Source, item.Target)
+		}
+		t.SearchText = strings.Join(paths, "\n")
+	} else if len(t.States) > 0 {
+		t.Source, t.Target = t.States[0].Source, t.States[0].Target
+		var paths []string
+		for _, state := range t.States {
+			paths = append(paths, state.Source, state.Target)
+		}
+		t.SearchText = strings.Join(paths, "\n")
+	}
+	t.RollbackAvailable = 0
+	if t.Operation != "rename" && t.Operation != "move" || t.Status == "running" || t.Status == "needs_review" {
+		return
+	}
+	if steps, err := core.RollbackOrder(t.Items); err == nil {
+		t.RollbackAvailable = len(steps)
+	}
 }
 
 func (s *FileService) DeleteTask(id string) error {

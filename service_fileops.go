@@ -11,23 +11,32 @@ import (
 	"xfile/internal/core"
 )
 
-// CountDirectory runs only on request; intermediate counts are limited to ten updates per second.
-func (s *FileService) CountDirectory(ctx context.Context, path, eventName string) (core.DirectoryCount, error) {
+// Directory count events are limited to ten updates per second.
+func (s *FileService) directoryCountProgress(eventName string) (func(core.DirectoryCount), error) {
 	if !strings.HasPrefix(eventName, "directory-count:") || len(eventName) > 100 {
-		return core.DirectoryCount{}, errors.New("无效的统计请求")
+		return nil, errors.New("无效的统计请求")
 	}
 	last := time.Now()
-	return core.CountDirectory(ctx, path, func(count core.DirectoryCount) {
+	return func(count core.DirectoryCount) {
 		if s.app != nil && time.Since(last) >= 100*time.Millisecond {
 			s.app.Event.Emit(eventName, count)
 			last = time.Now()
 		}
-	})
+	}, nil
+}
+
+func (s *FileService) CountDirectory(ctx context.Context, path, eventName string) (core.DirectoryCount, error) {
+	progress, err := s.directoryCountProgress(eventName)
+	if err != nil {
+		return core.DirectoryCount{}, err
+	}
+	return core.CountDirectory(ctx, path, progress)
 }
 
 type DirectoryMeasurement struct {
 	core.DirectoryCount
-	Error string `json:"error,omitempty"`
+	Error       string                               `json:"error,omitempty"`
+	Directories map[string]core.DirectoryCountResult `json:"directories,omitempty"`
 }
 
 // Expected filesystem failures are task results, including when a cancelled call finishes late.
@@ -37,6 +46,21 @@ func (s *FileService) MeasureDirectory(ctx context.Context, path, eventName stri
 	if err != nil {
 		result.Error = err.Error()
 		s.RecordSystemLog("error", "MeasureDirectory", path+": "+err.Error(), "")
+	}
+	return result
+}
+
+// MeasureDirectoryTree shares one scan between the parent and requested visible descendants.
+func (s *FileService) MeasureDirectoryTree(ctx context.Context, path, eventName string, targets []string) DirectoryMeasurement {
+	progress, err := s.directoryCountProgress(eventName)
+	if err != nil {
+		return DirectoryMeasurement{Error: err.Error()}
+	}
+	count, directories, err := core.CountDirectoryTree(ctx, path, targets, progress)
+	result := DirectoryMeasurement{DirectoryCount: count, Directories: directories}
+	if err != nil {
+		result.Error = err.Error()
+		s.RecordSystemLog("error", "MeasureDirectoryTree", path+": "+err.Error(), "")
 	}
 	return result
 }

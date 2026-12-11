@@ -11,6 +11,8 @@ import CompareDirectories from './components/CompareDirectories.vue'
 import TextDirectories from './components/TextDirectories.vue'
 import MergeFiles from './components/MergeFiles.vue'
 import DirectoryStructure from './components/DirectoryStructure.vue'
+import GlobalSearch from './components/GlobalSearch.vue'
+import FeatureHeader from './components/FeatureHeader.vue'
 provide('feature-window',true)
 const context=ref<FeatureContext>(),error=ref(''),working=ref(false),toast=ref<InstanceType<typeof AppToast>>()
 const archive=ref<InstanceType<typeof ArchiveFiles>>(),compare=ref<InstanceType<typeof CompareDirectories>>(),directories=ref<InstanceType<typeof TextDirectories>>()
@@ -54,12 +56,14 @@ onUnmounted(()=>{disposed=true;offClose?.();offRecovery?.()})
   <div v-if="error" class="feature-start-error" role="alert"><p>{{error}}</p><button class="button" @click="initialize">重新加载</button></div>
   <div v-else-if="!context" class="empty-state"><p>正在打开功能…</p></div>
   <template v-else>
-   <ArchiveFiles v-if="context.kind==='archive'" ref="archive" active :running="running" @busy="working=$event" @saving="working=$event" @changed="refresh"/>
+   <FeatureHeader v-if="context.kind==='search'" title="全局搜索"/>
+   <GlobalSearch v-if="context.kind==='search'" :files-version="state?.filesVersion" :running="running" @notice="notice"/>
+   <ArchiveFiles v-else-if="context.kind==='archive'" ref="archive" active :running="running" @busy="working=$event" @saving="working=$event" @changed="refresh"/>
    <CompareDirectories v-else-if="context.kind==='compare'" ref="compare" active :running="running" @busy="working=$event" @changed="refresh"/>
    <TextDirectories v-else-if="context.kind==='directories'" ref="directories" active :running="running" @busy="working=$event" @changed="refresh"/>
    <MergeFiles v-else-if="context.kind==='merge'||context.kind==='extract'" ref="merge" :running="running" @busy="working=$event" @notice="notice"/>
    <DirectoryStructure v-else ref="structure" :running="running" @busy="working=$event" @notice="notice"/>
-   <div v-if="running&&!working" class="feature-global-status" role="status">其他窗口正在处理文件，完成后更新预览。</div>
+   <div v-if="context.kind!=='search'&&running&&!working" class="feature-global-status" role="status">其他窗口正在处理文件，完成后更新预览。</div>
   </template>
  </main>
 </template>

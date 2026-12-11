@@ -1,0 +1,12 @@
+<!doctype html><html><head><meta charset="UTF-8"><title>Theme API fallback</title></head><body><script type="module">
+// Isolate theme failure cases from UI dependencies that require matchMedia.
+const params=new URLSearchParams(location.search)
+if(params.has('no-media'))window.matchMedia=()=>{throw new Error('Theme media unavailable')}
+if(params.has('missing-media'))window.matchMedia=undefined
+const get=Storage.prototype.getItem,set=Storage.prototype.setItem
+Storage.prototype.getItem=function(key){if(key==='xfile.theme'&&params.has('no-storage'))throw new Error('Theme storage unavailable');return get.call(this,key)}
+Storage.prototype.setItem=function(key,value){if(key==='xfile.theme'&&params.has('no-storage'))throw new Error('Theme storage unavailable');return set.call(this,key,value)}
+const {initializeTheme,setThemePreference}=await import('../src/theme.ts')
+const dispose=initializeTheme()
+window.themeFallback={setThemePreference,dispose}
+</script></body></html>

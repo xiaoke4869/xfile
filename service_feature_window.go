@@ -23,6 +23,7 @@ type FeatureContext struct {
 }
 
 var featureTitles = map[string]string{
+	"search":  "全局搜索",
 	"archive": "按属性归档", "compare": "双目录对比与合并", "directories": "从文本创建目录",
 	"merge": "归并目录", "extract": "递归提取文件", "structure": "导出目录结构",
 }
@@ -85,6 +86,19 @@ func (s *FileService) WindowPreview(ctx context.Context, config core.Config, rev
 	} else if config.Mode == "extract" {
 		return PreviewResult{}, errors.New("请在提取窗口预览此任务")
 	}
+	if callerName(ctx) == "feature-extract" && len(config.Sources) != 1 {
+		return PreviewResult{}, errors.New("递归提取请选择一个来源目录")
+	}
+	paths := []string{}
+	for _, source := range config.Sources {
+		paths = append(paths, source.Path)
+	}
+	if err := s.validateExistingDirectories(paths...); err != nil {
+		return PreviewResult{}, err
+	}
+	if _, err := s.ValidateTargetDirectory(config.Target); err != nil {
+		return PreviewResult{}, err
+	}
 	return s.preview(name, config, revision, refresh)
 }
 func (s *FileService) WindowPlanPage(ctx context.Context, id string, offset int, existing bool) (any, error) {
@@ -104,6 +118,23 @@ func (s *FileService) WindowStart(ctx context.Context, id string, revision int) 
 		return "", err
 	}
 	defer done()
+	s.mu.Lock()
+	plan := s.mergePreviewLocked(name).plan
+	var paths []string
+	if plan != nil {
+		for _, source := range plan.Config.Sources {
+			paths = append(paths, source.Path)
+		}
+	}
+	s.mu.Unlock()
+	if err := s.validateExistingDirectories(paths...); err != nil {
+		return "", err
+	}
+	if plan != nil {
+		if _, err := s.ValidateTargetDirectory(plan.Config.Target); err != nil {
+			return "", err
+		}
+	}
 	id, err = s.start(name, id, revision)
 	if err == nil {
 		s.ownWindowTask(callerName(ctx), id)
@@ -123,6 +154,12 @@ func (s *FileService) WindowStartArchive(ctx context.Context, config core.Archiv
 		return core.Task{}, err
 	}
 	defer done()
+	if err := s.validateExistingDirectories(config.Source); err != nil {
+		return core.Task{}, err
+	}
+	if _, err := s.ValidateTargetDirectory(config.Target); err != nil {
+		return core.Task{}, err
+	}
 	task, err := s.StartArchive(config, id)
 	if err == nil {
 		s.ownWindowTask(callerName(ctx), task.ID)
@@ -149,13 +186,21 @@ func (s *FileService) WindowCreateTextDirectories(ctx context.Context, directory
 	defer done()
 	return s.CreateTextDirectories(directory, text, format, id)
 }
-func (s *FileService) WindowExportDirectoryText(ctx context.Context, source string, hidden bool) (string, error) {
+func (s *FileService) WindowExportDirectoryText(ctx context.Context, source string, hidden bool, options core.DirectoryExportOptions) (string, error) {
 	done, err := s.windowJob(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer done()
-	return s.exportDirectoryText(callerWindow(ctx), source, hidden)
+	return s.exportDirectory(callerWindow(ctx), source, hidden, false, options)
+}
+func (s *FileService) WindowExportDirectoryCSV(ctx context.Context, source string, hidden bool, options core.DirectoryExportOptions) (string, error) {
+	done, err := s.windowJob(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer done()
+	return s.exportDirectory(callerWindow(ctx), source, hidden, true, options)
 }
 func (s *FileService) WindowExportReports(ctx context.Context, id string) (string, error) {
 	done, err := s.windowJob(ctx)
@@ -415,6 +460,9 @@ func (s *FileService) configureWindow(window *application.WebviewWindow) {
 		delete(s.featureContexts, name)
 		delete(s.windowTasks, name)
 		delete(s.windowJobs, name)
+		if name == "feature-search" {
+			s.closeSearchOwner(session)
+		}
 		if name == "feature-compare" {
 			if s.comparePreviewCancel != nil {
 				s.comparePreviewCancel()

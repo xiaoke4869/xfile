@@ -25,27 +25,32 @@ type FileState struct {
 	Error  string `json:"error"`
 }
 type Task struct {
-	ID        string          `json:"id"`
-	Operation string          `json:"operation,omitempty"`
-	Items     []OperationItem `json:"items,omitempty"`
-	Status    string          `json:"status"`
-	Phase     string          `json:"phase"`
-	Current   string          `json:"current"`
-	Error     string          `json:"error"`
-	Total     int             `json:"total"`
-	Moved     int             `json:"moved"`
-	Remaining int             `json:"remaining"`
-	Retained  int             `json:"retained"`
-	Unknown   int             `json:"unknown"`
-	Before    int             `json:"before"`
-	After     int             `json:"after"`
-	Bytes     int64           `json:"bytes"`
-	DoneBytes int64           `json:"doneBytes"`
-	CopyBytes int64           `json:"copyBytes"`
-	Started   time.Time       `json:"started"`
-	Finished  time.Time       `json:"finished"`
-	Directory string          `json:"directory"`
-	States    []FileState     `json:"states"`
+	ID                string             `json:"id"`
+	Operation         string             `json:"operation,omitempty"`
+	Items             []OperationItem    `json:"items,omitempty"`
+	Rollback          *OperationRollback `json:"rollback,omitempty"`
+	RollbackAvailable int                `json:"rollbackAvailable,omitempty"`
+	Source            string             `json:"source,omitempty"`
+	Target            string             `json:"target,omitempty"`
+	SearchText        string             `json:"searchText,omitempty"`
+	Status            string             `json:"status"`
+	Phase             string             `json:"phase"`
+	Current           string             `json:"current"`
+	Error             string             `json:"error"`
+	Total             int                `json:"total"`
+	Moved             int                `json:"moved"`
+	Remaining         int                `json:"remaining"`
+	Retained          int                `json:"retained"`
+	Unknown           int                `json:"unknown"`
+	Before            int                `json:"before"`
+	After             int                `json:"after"`
+	Bytes             int64              `json:"bytes"`
+	DoneBytes         int64              `json:"doneBytes"`
+	CopyBytes         int64              `json:"copyBytes"`
+	Started           time.Time          `json:"started"`
+	Finished          time.Time          `json:"finished"`
+	Directory         string             `json:"directory"`
+	States            []FileState        `json:"states"`
 }
 
 func AtomicJSON(path string, value any) error {

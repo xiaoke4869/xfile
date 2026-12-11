@@ -28,9 +28,9 @@ setTransport({async call(object,method,windowName,request){
   if(path===deferredList)return new Promise(resolve=>{listResolve=resolve})
   return lists[path]||[]
  }
- if(name==='MeasureDirectory'){
+ if(name==='MeasureDirectory'||name==='MeasureDirectoryTree'){
   calls.push(path)
-  return new Promise((resolve,reject)=>pending.push({path,event:request.args[1],resolve,reject}))
+  return new Promise((resolve,reject)=>pending.push({path,event:request.args[1],targets:request.args[2]||[],resolve,reject}))
  }
  if(name==='InspectTask'){inspected++;return {...persisted.find(t=>t.id===path),items:[{source:'/source/a',target:'/target/a',error:''}]}}
  throw new Error('意外接口：'+name)
@@ -43,7 +43,9 @@ const button=label=>document.querySelector(`[aria-label="${label}"]`)
 const click=async label=>{assert(button(label),'找不到按钮：'+label);button(label).click();await flush()}
 const finish=async(bytes,error='')=>{
  assert(pending.length===1,'统计没有顺序执行：'+pending.length)
- pending.shift().resolve({bytes,error,files:2,folders:1});await flush()
+ const request=pending.shift()
+ const directories=Object.fromEntries(request.targets.map(path=>[path,{bytes,error,files:2,folders:1}]))
+ request.resolve({bytes,error,files:2,folders:1,directories});await flush()
 }
 const operation=(status='running',id='20261106-120000.000')=>({id,operation:'copy',status,phase:'正在处理',started:'2026-11-06T12:00:00+08:00',total:2,moved:status==='running'?0:2})
 const emitOperation=async task=>{persisted.splice(0,persisted.length,task,...persisted.filter(t=>t.id!==task.id));dispatch('xfile:operation',task);await flush()}
@@ -66,8 +68,8 @@ try{
  assert(document.querySelectorAll('.size-details li').length===3&&!document.querySelector('.task-center-panel details'),'计算记录没有直接平铺')
  await click('收起任务中心');assert(pending.length===1,'收起停止了任务')
  await finish(1024)
- assert(state.sizeTasks.length===4,'父级成功后未把已展开的下一层加入同批')
- await finish(32,'/center/b/private: permission denied');await finish(0);await finish(2048);await finish(100);await finish(48,'/center/a/nested/deep/leaf: operation not permitted')
+ assert(state.sizeTasks.length===3,'父级成功自动触发了下一层')
+ await finish(32,'/center/b/private: permission denied');await finish(48,'/center/.hidden: operation not permitted')
  assert(!state.sizesPending&&state.directorySizes['/center/b']===undefined&&state.directorySizes['/center/a/nested/deep/leaf']===undefined,'失败回填了不完整大小')
  assert(document.querySelector('.task-center-notice').textContent.includes('2 个失败'),'失败数量提示缺失')
  assert(!document.querySelector('.toast-container').textContent.includes('permission denied'),'权限错误仍弹出 toast')
@@ -78,12 +80,14 @@ try{
  assert(!document.querySelector('.task-center-panel').textContent.includes('文件操作记录会保存')&&!document.querySelector('.task-center-panel').textContent.includes('仅当前目录有效')&&!document.querySelector('.task-center-panel footer'),'指定文案或历史入口未移除')
  const before=calls.length
  await click('收起 deep');await click('展开 deep')
- assert(calls.length===before&&state.sizeTasks.length===6,'重复展开失败项目清空了当前展示或反复重试')
+ assert(calls.length===before&&state.sizeTasks.length===3,'重复展开清空了当前展示或触发自动计算')
  await click('重新计算 /center/b')
  assert(state.sizeTasks.length===1&&state.sizeTasks[0].path==='/center/b','重试没有替换上一批')
  assert(state.directorySizes['/center/a']===1024,'清理展示误删列表大小缓存')
  await finish(15)
- await click('计算文件夹 leaf 的大小');await finish(0)
+ await click('计算文件夹 nested 的大小');assert(state.sizeTasks.length===3,'嵌套目录未包含展示的子目录');await finish(2048)
+ await click('重新计算文件夹 deep 的大小');assert(state.sizeTasks.length===2,'更深层目录未包含展示的子目录');await finish(100)
+ await click('重新计算文件夹 leaf 的大小');await finish(0)
  assert(state.sizeTasks.length===1&&state.sizeTasks[0].path.endsWith('/leaf'),'下一次单项计算残留旧记录')
  await click('收起任务中心')
  assert(document.querySelector('.task-center-trigger').classList.contains('center-success'),'成功后没有绿色对勾')
@@ -91,12 +95,13 @@ try{
  await new Promise(resolve=>setTimeout(resolve,2750));await flush()
  assert(!document.querySelector('.task-center-notice')&&!document.querySelector('.task-center-trigger').classList.contains('center-success')&&button('任务中心'),'完成提示未消失或入口也消失了')
  await click('展开 leaf')
- assert(state.sizeTasks.length===1&&state.sizeTasks[0].path.endsWith('/twig'),'完成后新展开没有开启下一批')
- await finish(0)
+ assert(!pending.length&&state.sizeTasks[0].path.endsWith('/leaf'),'完成后新展开自动计算了下一批')
+ await click('计算文件夹 twig 的大小');await finish(0)
  assert(!document.querySelector('.task-center-notice')&&document.querySelector('.task-center-trigger').classList.contains('center-success'),'下一批计算完成时未保持仅绿色对勾反馈')
  const revision=state.centerRevision
  state.calculateAllDirectorySizes();await flush()
- assert(state.centerRevision===revision&&state.sizeTasks[0].path.endsWith('/twig'),'无新计算项目仍清空当前任务')
+ assert(state.centerRevision===revision+1&&state.sizeTasks.length===3,'批量重算没有覆盖已有结果')
+ await finish(1024);await finish(15);await finish(0)
  await click('最近访问目录');await click('任务中心')
  assert(!document.querySelector('.recent-panel'),'最近目录与任务面板同时打开')
  button('收起任务中心').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await flush()
@@ -104,19 +109,19 @@ try{
  await click('任务中心');document.querySelector('.file-panel').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));await flush()
  assert(!document.querySelector('.task-center-panel'),'点击外部没有收起')
  state.changeSort('modified');state.changeSort('modified');await state.refreshFiles();await flush()
- assert(state.sortField==='modified'&&state.sortDirection==='desc'&&!state.sizeTasks.length&&!Object.keys(state.directorySizes).length,'刷新排序或临时清理回归')
+ assert(state.sortField==='modified'&&state.sortDirection==='desc'&&!state.sizeTasks.length&&state.directorySizes['/center/a']===1024,'刷新排序或缓存保留回归')
  await state.navigate('/denied');await flush()
  assert(state.path==='/center'&&state.sortField==='modified'&&state.sortDirection==='desc','失败导航改变了排序')
  await state.navigate('/other');await flush()
  assert(state.sortField==='name'&&state.sortDirection==='asc','进入新目录继承了排序')
  state.changeSort('size');state.goHistory(-1);await flush()
- assert(state.path==='/center'&&state.sortField==='name'&&state.sortDirection==='asc','后退继承了排序')
+ assert(state.path==='/center'&&state.sortField==='modified'&&state.sortDirection==='desc','后退未恢复该目录自己的排序')
  deferredList='/center/a';await click('展开 a');await click('计算当前目录全部文件夹大小')
  const late=pending.shift(),offset=calls.length
  await state.navigate('/other');await flush()
  listResolve(lists['/center/a']);late.resolve({bytes:777,error:'cancelled after navigation',files:1,folders:0});await flush()
  dispatch(late.event,{files:100,folders:1,bytes:999});await flush()
- assert(calls.length===offset&&cancelled===1&&!state.sizeTasks.length&&!Object.keys(state.directorySizes).length,'晚返回污染新目录或继续排队')
+ assert(calls.length===offset&&cancelled===1&&!state.sizeTasks.length&&state.directorySizes['/center/a']===1024,'晚返回污染缓存或继续排队')
  deferredList=null
  await emitOperation(operation())
  await click('任务中心')
@@ -135,7 +140,7 @@ try{
  state.fileBusy=true;await flush()
  assert(!state.centerOperation&&state.centerKind==='operation','新操作准备期间仍显示旧任务')
  state.fileBusy=false;await flush()
- await state.navigate('/center');await flush();await click('计算文件夹 a 的大小')
+ await state.navigate('/center');await flush();await click('重新计算文件夹 a 的大小')
  assert(!state.centerOperation&&state.sizeTasks.length===1&&persisted.length===3,'计算没有替换文件操作，或错误清理了持久日志')
  await finish(333);await emitOperation(operation('succeeded'))
  assert(!state.centerOperation&&state.centerKind==='sizes','旧文件操作的完成通知恢复了过期展示')
@@ -150,8 +155,9 @@ try{
  state.task={...merge,status:'succeeded',moved:10};state.centerOperation=state.task;await flush()
  assert(document.querySelector('.task-center-panel .task-dock').textContent.includes('10 / 10'),'归并结果没有更新')
  state.view='tasks';await state.loadTasks();await flush()
- assert(document.querySelectorAll('.task-card').length===3&&persisted.length===3&&unhandled.length===0,'持久日志回归或出现未处理错误：'+unhandled)
+ assert(document.querySelectorAll('.task-history-table tbody tr').length===3&&persisted.length===3&&unhandled.length===0,'持久日志回归或出现未处理错误：'+unhandled)
  window.taskCenterResult={passed:true,calculations:calls.length,cancelled}
+ window.taskCenterFixture={state,dispatch,flush}
  document.title='PASS · 任务中心与目录计算检查'
 }catch(error){
  window.taskCenterResult={passed:false,error:String(error)};document.title='FAIL · '+error.message;console.error(error)
