@@ -36,7 +36,7 @@ Unicode true
 !include "wails_tools.nsh"
 
 # The version information for this two must consist of 4 parts
-!define INFO_NUMERICVERSION "0.0.3"
+!define INFO_NUMERICVERSION "0.0.4"
 VIProductVersion "${INFO_NUMERICVERSION}.0"
 VIFileVersion    "${INFO_NUMERICVERSION}.0"
 
