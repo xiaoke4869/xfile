@@ -105,6 +105,7 @@ func (r *rootIndex) enqueue(n watchNotice) {
 }
 
 type Engine struct {
+	large           *largeSession
 	mu              sync.Mutex
 	configureMu     sync.Mutex
 	ctx             context.Context

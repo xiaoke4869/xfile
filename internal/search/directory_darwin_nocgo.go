@@ -23,7 +23,7 @@ func readDirectory(ctx context.Context, path string, visit func(dirItem) error) 
 			if e := ctx.Err(); e != nil {
 				return e
 			}
-			n := dirItem{Name: i.Name(), Object: objectID(i)}
+			n := dirItem{Name: i.Name(), Object: objectID(i), Size: i.Size(), Modified: i.ModTime().UnixMilli(), Regular: i.Mode().IsRegular()}
 			if i.IsDir() {
 				n.Flags |= flagDir
 			}

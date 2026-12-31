@@ -340,6 +340,16 @@ func (e *Engine) Cancel(owner string, request uint64) {
 func (e *Engine) CloseOwner(owner string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if s := e.large; s != nil && s.owner == owner {
+		s.job.mu.Lock()
+		if !s.job.complete || !s.job.monitored {
+			s.job.cancel()
+			e.large = nil
+		} else {
+			e.large = &largeSession{job: s.job}
+		}
+		s.job.mu.Unlock()
+	}
 	if o := e.owners[owner]; o != nil {
 		if o.current != nil {
 			o.current.cancel()

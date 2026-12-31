@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TaskCount from './TaskCount.vue'
 import { friendlyError } from '../errors'
 import { vScrollbars } from '../scrollbars'
 import { computed,nextTick,onMounted,onUnmounted,ref,useId,watch } from 'vue'
@@ -6,7 +7,7 @@ import { Check,Close,Loading,Warning } from '@element-plus/icons-vue'
 import { base,size,taskName,taskStatus } from '../format'
 import type { SizeTask,Task,SearchIndexTask } from '../types'
 
-const props=defineProps<{sizeTasks:SizeTask[];operation:Task|null;running:boolean;session:number;searchIndex?:SearchIndexTask;searchError?:string}>()
+const props=defineProps<{animateCount?:boolean;sizeTasks:SizeTask[];operation:Task|null;running:boolean;session:number;searchIndex?:SearchIndexTask;searchError?:string}>()
 const emit=defineEmits<{inspect:[task:Task];open:[];retry:[path:string]}>()
 const id=useId(),root=ref<HTMLElement>(),trigger=ref<HTMLButtonElement>(),panel=ref<HTMLElement>(),opened=ref(false)
 const notice=ref<{message:string;success:boolean}|null>(null)
@@ -66,7 +67,7 @@ defineExpose({open,close})
     </ul>
     <section v-if="sizeTasks.length" class="size-activity" aria-label="文件夹大小计算">
      <div class="activity-heading"><h3>文件夹大小</h3><span>{{pending?'计算中':'已结束'}}</span></div>
-     <p class="size-summary" role="status">{{completed}} / {{sizeTasks.length}} 个 · 成功 {{succeeded}}<span v-if="failed" class="error-text"> · 失败 {{failed}}</span></p>
+     <p class="size-summary" role="status"><TaskCount v-if="animateCount" :key="session" :value="completed"/><template v-else>{{completed}}</template> / {{sizeTasks.length}} 个 · 成功 {{succeeded}}<span v-if="failed" class="error-text"> · 失败 {{failed}}</span></p>
      <div class="progress-track"><div :style="{width:progress+'%'}"></div></div>
      <p v-if="current" class="size-current" :title="current.path">{{base(current.path)}} · 已扫描 {{current.files}} 个文件 · {{size(current.bytes)}}</p>
      <ul class="size-details"><li v-for="item in sizeTasks" :key="item.path" :class="{'size-failed':item.status==='failed'}">
@@ -82,7 +83,7 @@ defineExpose({open,close})
      <h3>文件操作</h3>
      <button class="center-operation" @click="inspect(operation)">
       <Loading v-if="operation.status==='running'" class="spin"/><Check v-else-if="operation.status==='succeeded'" class="center-success"/><Warning v-else class="center-warning"/>
-      <span><strong>{{taskName(operation)}} · {{taskStatus(operation)}}</strong><small>{{operation.moved}} / {{operation.total}} 个项目<template v-if="operation.started"> · {{new Date(operation.started).toLocaleString('zh-CN')}}</template></small><small v-if="operation.error" class="error-text">{{friendlyError(operation.error)}}</small></span>
+      <span><strong>{{taskName(operation)}} · {{taskStatus(operation)}}</strong><small><TaskCount v-if="animateCount" :key="operation.id" :value="operation.moved"/><template v-else>{{operation.moved}}</template> / {{operation.total}} 个项目<template v-if="operation.started"> · {{new Date(operation.started).toLocaleString('zh-CN')}}</template></small><small v-if="operation.error" class="error-text">{{friendlyError(operation.error)}}</small></span>
      </button>
     </section>
     <p v-if="!sizeTasks.length&&!operation&&!hasSearch" class="center-empty">{{running?'正在准备任务…':'暂无任务'}}</p>

@@ -89,12 +89,12 @@ export default async function(page,origin='http://127.0.0.1:5173'){
  await drag(280-await width())
  checks.push('Esc、窗口失焦和隐藏时释放侧栏拖拽状态')
 
- const buttonBounds=await toggle().boundingBox()
+ near((await toggle().boundingBox()).x,296,'展开时开关未跟随主内容区')
  await toggle().click()
  assert(!await sidebar().isVisible()&&!await separator().isVisible(),'隐藏后侧栏或分隔线仍可见')
  near(await page.locator('main').evaluate(element=>element.getBoundingClientRect().width),1000,'主内容未铺满')
  assert(await toggle().getAttribute('aria-label')==='显示侧边栏'&&await toggle().getAttribute('aria-expanded')==='false','隐藏后可访问状态错误')
- near((await toggle().boundingBox()).x,buttonBounds.x,'按钮隐藏后位置改变')
+ near((await toggle().boundingBox()).x,104,'隐藏时开关未避开 macOS 窗口按钮')
  assert(await toggle().evaluate(element=>element===document.activeElement),'切换后按钮失焦')
  for(let i=0;i<14;i++){
   await page.keyboard.press('Tab')
@@ -109,15 +109,15 @@ export default async function(page,origin='http://127.0.0.1:5173'){
  near(await width(),280,'重新加载没有恢复展开宽度')
  for(const [saved,expected] of [['bad',220],['9999',360]]){await fresh('mac',saved,'invalid');near(await width(),expected,'异常配置处理错误')}
  await fresh('mac','220','false',true);await toggle().click();await toggle().click();near(await width(),220,'存储不可用阻止切换')
- checks.push('按钮与键盘隐藏/恢复、固定位置、Tab 排除、重新加载记忆及异常/不可用存储')
+ checks.push('按钮与键盘隐藏/恢复、顶栏位置、Tab 排除、重新加载记忆及异常/不可用存储')
 
  for(const platform of ['mac','windows']){
   for(const viewportWidth of [1000,1360]){
    await page.setViewportSize({width:viewportWidth,height:760});await fresh(platform,'180')
    assert(await page.evaluate(()=>document.documentElement.classList.contains('native-mac'))===(platform==='mac'),'平台外观识别错误')
    const button=await toggle().boundingBox()
-   assert(button.x===(platform==='mac'?100:16)&&button.x+button.width<180,'按钮侵入侧栏边界或红绿灯预留空间')
-   near(button.y+button.height/2,platform==='mac'?26:30,'侧栏按钮垂直中心错误')
+   near(button.x,196,'开关未位于侧栏右侧的主浏览顶栏')
+   near(button.y+button.height/2,25,'侧栏按钮垂直中心错误')
    for(const view of ['files','tasks']){
     await page.evaluate(view=>{window.dragFixture.state.view=view},view);await frame()
     for(const hidden of [false,true]){
@@ -125,10 +125,11 @@ export default async function(page,origin='http://127.0.0.1:5173'){
      const layout=await page.evaluate(()=>{
       const main=document.querySelector('main'),toggle=document.querySelector('.sidebar-toggle').getBoundingClientRect()
       const header=[...main.querySelectorAll('.browser-toolbar,.workspace-header,.tasks-heading')].find(element=>element.getBoundingClientRect().height>0)
-      const controls=[...header.querySelectorAll('button,h1,.badge'),document.querySelector('.settings-trigger')].map(element=>{const rect=element.getBoundingClientRect();return {name:element.textContent||element.getAttribute('aria-label'),left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom}})
+      const controls=[...header.querySelectorAll('button:not(.sidebar-toggle),h1,.badge')].filter(element=>element.getClientRects().length).map(element=>{const rect=element.getBoundingClientRect();return {name:element.textContent||element.getAttribute('aria-label'),left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom}})
       return {mainLeft:main.getBoundingClientRect().left,controls,button:{left:toggle.left,right:toggle.right,top:toggle.top,bottom:toggle.bottom},overflow:document.documentElement.scrollWidth>innerWidth}
      })
      near(layout.mainLeft,hidden?0:180,`${platform}/${view} 主内容位置错误`)
+     near(layout.button.left,hidden?(platform==='mac'?104:16):196,`${platform}/${view} 侧栏开关位置错误`)
      assert(!layout.overflow,`${platform}/${view} 页面横向溢出`)
      for(const control of layout.controls){
       assert(control.left>=0&&control.right<=viewportWidth+1,`${platform}/${view} 顶部控件越界: ${control.name}`)

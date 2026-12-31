@@ -66,7 +66,7 @@ export default async function(page,origin='http://127.0.0.1:5173'){
  await disk('A').focus();await page.keyboard.press('Tab')
  assert(await page.locator('html').evaluate(e=>e.classList.contains('keyboard-navigation')),'keyboard focus mode missing')
  const outline=await page.evaluate(()=>getComputedStyle(document.activeElement).outlineColor)
- assert(outline==='rgb(166, 171, 180)','keyboard focus is not the neutral theme color')
+ assert(outline==='rgb(176, 176, 185)','keyboard focus is not the neutral theme color')
  await page.locator('.sidebar-toggle').click();assert(!await page.locator('#app-sidebar').isVisible(),'hide sidebar failed')
  await page.locator('.sidebar-toggle').click();assert(await page.locator('#app-sidebar').isVisible(),'show sidebar failed')
  checks.push('26 盘符完整展示、180px 侧栏、小窗口滚动、常用位置与40项收藏可达、收藏保存/移除、深色、灰色键盘焦点与显隐')

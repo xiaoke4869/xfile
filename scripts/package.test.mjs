@@ -14,6 +14,36 @@ const paths = [
   'frontend/package.json', 'frontend/package-lock.json', 'scripts/package.mjs',
 ]
 
+test('macOS signing keeps a configured identity and stops on signing or verification failure', { skip: process.platform === 'win32' }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'xfile-sign-'))
+  try {
+    writeFileSync(join(dir, 'codesign'), `#!/bin/sh
+printf '%s\\n' "$*" >> calls
+if [ "$1" = "$FAIL_STEP" ]; then exit 7; fi
+`, { mode: 0o755 })
+    const run = (identity, failStep = '') => {
+      writeFileSync(join(dir, 'calls'), '')
+      const { status } = spawnSync('sh', [join(root, 'scripts/sign-macos.sh'), 'XFile.app'], {
+        cwd: dir,
+        env: { ...process.env, PATH: dir + ':' + process.env.PATH, XFILE_MACOS_SIGN_IDENTITY: identity, FAIL_STEP: failStep },
+      })
+      return { status, calls: readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n') }
+    }
+    const local = run('')
+    assert.equal(local.status, 0)
+    assert.deepEqual(local.calls, ['--force --sign - XFile.app', '--verify --deep --strict XFile.app'])
+    const identity = 'Developer ID Application: Example (TEST000000)'
+    const signed = run(identity)
+    assert.equal(signed.status, 0)
+    assert.equal(signed.calls[0], '--force --options runtime --timestamp --sign ' + identity + ' XFile.app')
+    assert.match(signed.calls[1], /^--verify --deep --strict --test-requirement=.*anchor apple generic/)
+    assert.deepEqual(run(identity, '--force'), { status: 7, calls: signed.calls.slice(0, 1) })
+    assert.deepEqual(run(identity, '--verify'), { status: 7, calls: signed.calls })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('versioned packaging validates metadata, repeats builds and stops on failure', { skip: process.platform === 'win32' }, () => {
   const fixture = mkdtempSync(join(tmpdir(), 'xfile-package-'))
   try {

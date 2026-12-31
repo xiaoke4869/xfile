@@ -240,6 +240,21 @@ func (e *Engine) saveSkips(config SkipConfiguration, resolve bool) error {
 	}
 	e.updateSkipMatcherLocked(roots)
 	next := e.skipPaths.Load()
+	// Never continue collecting from a newly excluded subtree. Already
+	// displayed results remain a fixed snapshot until the next scan.
+	if e.large != nil && !slices.Equal(old.paths, next.paths) {
+		job := e.large.job
+		job.mu.Lock()
+		job.monitored = false
+		job.cancel()
+		if !job.complete {
+			job.stopped = true
+			job.complete = true
+			job.revision++
+			job.problem = "跳过目录已变更，请重新扫描"
+		}
+		job.mu.Unlock()
+	}
 	for _, record := range e.scanHistory {
 		if next.matches(record.Path) {
 			if record.Status == "reading" {

@@ -61,7 +61,10 @@ export default async function(page,origin='http://127.0.0.1:5173'){
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'小窗口横向溢出')
  const rects=await header.evaluate(el=>[el.querySelector('.directory-title'),el.querySelector('.toolbar-actions')].map(el=>el.getBoundingClientRect().toJSON()))
  assert(rects[0].right<=rects[1].left&&rects[1].right<=1000,'长标题或操作重叠')
- await toggle.focus();await page.keyboard.press('Tab');await page.keyboard.press('Shift+Tab')
+ // macOS WebKit uses Option+Tab to include buttons when full keyboard access is off.
+ const includeButtons=page.context().browser()?.browserType().name()==='webkit'&&await page.evaluate(()=>/Mac/.test(navigator.platform))
+ await toggle.focus();await page.keyboard.press(includeButtons?'Alt+Tab':'Tab');await page.keyboard.press(includeButtons?'Alt+Shift+Tab':'Shift+Tab')
+ assert(await toggle.evaluate(el=>document.activeElement===el),'未按键盘顺序返回侧栏开关')
  assert(await toggle.evaluate(el=>getComputedStyle(el).outlineWidth==='1px'&&getComputedStyle(el).outlineColor==='rgb(176, 176, 185)'),'导航键盘定位错误')
  await page.getByRole('button',{name:'任务与日志',exact:true}).click()
  const taskToggle=page.locator('.tasks-heading .sidebar-toggle');await taskToggle.click();await taskToggle.click()

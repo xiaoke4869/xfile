@@ -44,8 +44,11 @@ func (s *FileService) search() (*search.Engine, error) {
 	return s.searchEngine, err
 }
 func (s *FileService) searchOwner(ctx context.Context) (string, error) {
+	return s.registeredSearchWindow(ctx, "feature-search")
+}
+func (s *FileService) registeredSearchWindow(ctx context.Context, name string) (string, error) {
 	w := callerWindow(ctx)
-	if w == nil || w.Name() != "feature-search" {
+	if w == nil || w.Name() != name {
 		return "", errors.New("请在全局搜索窗口中操作")
 	}
 	s.mu.Lock()
@@ -265,7 +268,7 @@ func (s *FileService) ServiceShutdown() error {
 // SearchResultAction returns a verified path for copying, or opens/navigates via
 // ordinary-privilege application methods. It never accepts a client-provided path.
 func (s *FileService) SearchResultAction(ctx context.Context, id, action string) (string, error) {
-	owner, err := s.searchOwner(ctx)
+	owner, err := s.resultOwner(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -273,7 +276,7 @@ func (s *FileService) SearchResultAction(ctx context.Context, id, action string)
 	if err != nil {
 		return "", err
 	}
-	hit, err := e.Resolve(owner, id)
+	hit, err := resolveResult(e, owner, id)
 	if err != nil {
 		return "", err
 	}
@@ -330,7 +333,7 @@ type SearchSelection struct {
 }
 
 func (s *FileService) SearchResultPaths(ctx context.Context, selections []SearchSelection) ([]string, error) {
-	owner, err := s.searchOwner(ctx)
+	owner, err := s.resultOwner(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -346,7 +349,7 @@ func (s *FileService) SearchResultPaths(ctx context.Context, selections []Search
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		hit, err := e.Resolve(owner, selection.ID)
+		hit, err := resolveResult(e, owner, selection.ID)
 		if err != nil {
 			return nil, err
 		}

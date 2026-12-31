@@ -3,6 +3,7 @@ import {setTransport} from '@wailsio/runtime'
 import {mockSidebar} from './sidebar-fixture.mjs'
 window.webkit={messageHandlers:{external:{postMessage(){}}}}
 const calls=[],unhandled=[],sessions=new Map(),params=new URLSearchParams(location.search)
+const large=params.has('large')||params.get('feature')==='large'
 const root={id:'root',path:'/search',fast:false,volume:'test',mode:'fsevents',status:'ready',count:450,issues:[],issueCount:0,updated:1,error:''}
 const f=window.searchFixture={calls,unhandled,roots:[root],scanHistory:[],skipRules:[{id:'system',path:'/Applications',enabled:true,preset:true}],skipConfiguration:{paths:[],overrides:{}},generation:'1',delay:false,pending:[],complete:true,partial:false,running:false,filesVersion:0,next:0,total:450,clipboard:{paths:[],cut:false},actions:[],location:null}
 Object.defineProperty(f,'clipboard',{get(){return JSON.parse(localStorage.getItem('search-fixture-clipboard')||'{"paths":[],"cut":false}')},set(value){localStorage.setItem('search-fixture-clipboard',JSON.stringify(value))}})
@@ -19,7 +20,17 @@ f.changed=()=>{f.generation=String(Number(f.generation)+1);window._wails.dispatc
 setTransport({async call(object,method,windowName,request){
  if(object!==0)return
  const name=request.methodName.split('.').pop(),args=request.args;calls.push({name,args})
- if(name==='FeatureWindowContext')return {kind:'search',name:'feature-search',platform:'darwin',directory:'/search',sources:[],otherDirectory:'',recoveryId:''}
+ if(name==='LargeDisks')return [{name:'Macintosh HD',path:'/'},{name:'资料',path:'/extra'}]
+ if(name==='StartLargeSearch'){f.largeStopped=false;return 'large-'+args[0]}
+ if(name==='StopLargeSearch'){f.largeStopped=true;return}
+ if(name==='LargeSearchPage'){
+  const [id,q,offset]=args,unit=2**20
+  const all=Array.from({length:2120},(_,i)=>({id:id+':'+i,name:'视频-'+i+'.mp4',kind:'file',path:'/search/视频-'+i+'.mp4',size:(2120-i)*unit,modified:1730000000000}))
+  if(q.hidden)all.unshift({id:id+':hidden',name:'.隐藏.mp4',kind:'file',path:'/search/.隐藏.mp4',size:8000*unit,modified:1730000000000})
+  const items=all.filter(x=>x.size>=q.min&&(!q.max||x.size<=q.max)&&(!q.category||q.category==='video'))
+  return {items:items.slice(offset,offset+1000),revision:2,complete:f.complete||f.largeStopped,stopped:f.largeStopped,cached:false,issues:f.issues||0,scanned:50000,total:items.length,bytes:items.reduce((n,x)=>n+x.size,0),error:''}
+ }
+ if(name==='FeatureWindowContext')return {kind:large?'large':'search',name:large?'feature-large':'feature-search',platform:'darwin',directory:'/search',sources:[],otherDirectory:'',recoveryId:''}
  if(name==='WindowState')return {running:f.running,task:{},filesVersion:f.filesVersion,logsVersion:0}
  if(name==='SearchIndexState'){const scanTimings=fixtureTimings();return {stopped:!!f.stopped,roots:structuredClone(f.roots),scanHistory:structuredClone(f.scanHistory),scanTimings,generation:f.generation,skipRules:structuredClone(f.skipRules),skipConfiguration:structuredClone(f.skipConfiguration),suggestions:[{id:'',path:'/home/test',fast:false}],fastAvailable:true}}
  if(name==='StopSearchIndex'||name==='ContinueSearchIndex'){
@@ -70,7 +81,7 @@ setTransport({async call(object,method,windowName,request){
  const sidebar=mockSidebar(request);if(sidebar)return sidebar.value
  throw Error('unexpected method '+name)
 }})
-if(params.get('main'))history.replaceState(null,'',location.pathname+'?main=1');else history.replaceState(null,'',location.pathname+'?feature=search')
+if(params.get('main'))history.replaceState(null,'',location.pathname+'?main=1');else history.replaceState(null,'',location.pathname+(large?'?feature=large':'?feature=search'))
 await (await import('../src/main.ts')).ready
 f.state=document.querySelector('#app').__vue_app__._instance.setupState
 </script></body></html>

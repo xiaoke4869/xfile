@@ -50,7 +50,7 @@ function mount(){
  const stubs={vue:{...vue,vModelText:{mounted:(el,b)=>el.props.value=b.value,beforeUpdate:(el,b)=>el.props.value=b.value},vModelCheckbox:{}},'@wailsio/runtime':{Clipboard:{},Events:{On:(n,fn)=>{listeners.set(n,fn);return ()=>listeners.delete(n)}}},
   '@element-plus/icons-vue':new Proxy({},{get:()=>stub}),'../api':{api},'../errors':{friendlyError:e=>String(e.message||e)},'../format':{base:p=>p.replace(/[\\/]+$/,'').split(/[\\/]/).pop()||p,parent:p=>p.slice(0,p.lastIndexOf('/')),pathKey:p=>p.replace(/\/+$/,'')||'/'},'../scrollbars':{vScrollbars:{}},
   './MoveDirectoryPicker.vue':{default:{setup(_,{emit,expose}){expose({async open(initial){picker.openings.push(initial)},cancel(){}});picker.select=path=>emit('select',path);return ()=>h('span')}}},
-  './SearchScanControls.vue':{default:stub},
+  './SearchScanControls.vue':{default:stub},'./LargeSearchBar.vue':{default:stub},
   './AppSelect.vue':{default:{props:['modelValue','options'],render(){return h('button',this.$attrs,this.options[0].label)}}},'./FileIcon.vue':{default:stub},
   '../search-results':{sortSearchEntries:entries=>entries},'../marquee-selection':{useMarqueeSelection:()=>({scroll:vue.ref(),box:vue.ref(),start(){},update(){},cancelDrag(){}})},
   './FileRows.vue':{default:{props:['entries'],render(){return h('span',this.entries.map(entry=>entry.name).join(''))}}},'./FileActions.vue':{default:stub},'./TaskCenter.vue':{default:stub},

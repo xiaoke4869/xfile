@@ -83,11 +83,12 @@ type Location struct {
 	Path string `json:"path"`
 }
 type HomeInfo struct {
-	Home           string          `json:"home"`
-	Locations      []Location      `json:"locations"`
-	Separator      string          `json:"separator"`
-	Platform       string          `json:"platform"`
-	SearchLocation *SearchLocation `json:"searchLocation,omitempty"`
+	Home                string          `json:"home"`
+	Locations           []Location      `json:"locations"`
+	Separator           string          `json:"separator"`
+	Platform            string          `json:"platform"`
+	SearchLocation      *SearchLocation `json:"searchLocation,omitempty"`
+	ShowDiskAccessGuide bool            `json:"showDiskAccessGuide,omitempty"`
 }
 
 func (s *FileService) Home() (HomeInfo, error) {
@@ -102,7 +103,11 @@ func (s *FileService) Home() (HomeInfo, error) {
 			locations = append(locations, Location{x.name, p})
 		}
 	}
-	return HomeInfo{Home: home, Locations: locations, Separator: string(filepath.Separator), Platform: runtime.GOOS, SearchLocation: s.takeSearchLocation()}, nil
+	return HomeInfo{
+		Home: home, Locations: locations, Separator: string(filepath.Separator),
+		Platform: runtime.GOOS, SearchLocation: s.takeSearchLocation(),
+		ShowDiskAccessGuide: shouldShowDiskAccessGuide(),
+	}, nil
 }
 func (s *FileService) List(path string) ([]core.Entry, error) {
 	return s.list(path, core.ReadDirectory)

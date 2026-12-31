@@ -31,7 +31,7 @@ onMounted(()=>{
  window.addEventListener('pointerdown',outside)
 })
 onUnmounted(()=>window.removeEventListener('pointerdown',outside))
-defineExpose({record,close})
+defineExpose({record,close,snapshot:()=>paths.value.slice()})
 </script>
 
 <template>

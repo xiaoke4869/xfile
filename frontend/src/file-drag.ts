@@ -10,12 +10,20 @@ export function dropSources(sources:Entry[],target:Entry){
  return sources.filter(source=>pathKey(parent(source.path))!==pathKey(target.path)&&!directories.some(directory=>pathKey(source.path).startsWith(directory)))
 }
 
-export function useFileDrag(selected:Ref<Entry[]>,disabled:Ref<boolean>,scroll:Ref<HTMLElement|undefined>,drop:(sources:Entry[],target:Entry,fromStation:boolean)=>void,extraTarget:(element:Element,insideList:boolean)=>{entry:Entry;area:'blank'}|undefined,getScrolls:()=>HTMLElement[]=()=>scroll.value?[scroll.value]:[],station?:{hit:(x:number,y:number)=>boolean;collect:(sources:Entry[])=>void},favorite?:{hit:(element:Element)=>boolean;collect:(sources:Entry[])=>void}){
+export function useFileDrag(selected:Ref<Entry[]>,disabled:Ref<boolean>,scroll:Ref<HTMLElement|undefined>,drop:(sources:Entry[],target:Entry,fromStation:boolean)=>void,extraTarget:(element:Element,insideList:boolean)=>{entry:Entry;area:'blank'}|undefined,getScrolls:()=>HTMLElement[]=()=>scroll.value?[scroll.value]:[],station?:{hit:(x:number,y:number)=>boolean;collect:(sources:Entry[])=>void},favorite?:{hit:(element:Element)=>boolean;collect:(sources:Entry[])=>void},externalDrag?:(paths:string[])=>Promise<void>|void){
  const rows=new Map<HTMLElement,Entry>()
  const elements=new Map<string,HTMLElement>()
  const preview=ref<DragPreview>()
  let drag:{id:number;startX:number;startY:number;x:number;y:number;previous:Entry[];sources:Entry[];active:boolean;element:HTMLElement;fromStation:boolean}|undefined
  let frame=0,lastFrame=0,suppressClick=false
+ function outsideWindow(x:number,y:number){return x<0||y<0||x>=window.innerWidth||y>=window.innerHeight}
+ function startExternalDrag(x:number,y:number){
+  if(!drag||!drag.active||drag.fromStation||!externalDrag||!outsideWindow(x,y))return false
+  const paths=drag.sources.map(source=>source.path)
+  finish()
+  void Promise.resolve().then(()=>externalDrag(paths)).catch(()=>{})
+  return true
+ }
  function registerRow(entry:Entry,element:HTMLElement|null,scope=''){
   const key=scope+'\0'+entry.path
   const previous=elements.get(key)
@@ -90,7 +98,9 @@ export function useFileDrag(selected:Ref<Entry[]>,disabled:Ref<boolean>,scroll:R
    drag.element.setPointerCapture(drag.id)
    frame=requestAnimationFrame(autoScroll)
   }
-  event.preventDefault();update()
+  event.preventDefault()
+  if(startExternalDrag(drag.x,drag.y))return
+  update()
  }
  function up(event:PointerEvent){
   if(!drag||event.pointerId!==drag.id)return

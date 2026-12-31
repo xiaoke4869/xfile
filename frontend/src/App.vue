@@ -5,6 +5,9 @@ import { vScrollbars } from './scrollbars'
 import { computed,nextTick,onMounted,onUnmounted,reactive,ref,shallowRef,watch } from 'vue'
 import { Folder,FolderOpened,Document,ArrowLeft,ArrowRight,ArrowUp,ArrowDown,Refresh,Search,Plus,Close,Operation,Clock,Check,Warning,Download,House,Monitor,Files,Loading,Setting,Delete,CopyDocument,Switch } from '@element-plus/icons-vue'
 import { Call,Clipboard,Events } from '@wailsio/runtime'
+import { DragDropProvider,type DragDropManager,type DragStartEvent,type DragEndEvent } from '@dnd-kit/vue'
+import { isSortable } from '@dnd-kit/vue/sortable'
+import FavoriteRow from './components/FavoriteRow.vue'
 import FilePane from './components/FilePane.vue'
 import DiskOverview from './components/DiskOverview.vue'
 import DiskInformation from './components/DiskInformation.vue'
@@ -18,6 +21,8 @@ import HelpTip from './components/HelpTip.vue'
 import FileActions from './components/FileActions.vue'
 import MoveDirectoryPicker from './components/MoveDirectoryPicker.vue'
 import AppSettings from './components/AppSettings.vue'
+import DiskAccessGuide from './components/DiskAccessGuide.vue'
+import QuickJump from './components/QuickJump.vue'
 import RecentDirectories from './components/RecentDirectories.vue'
 import TaskCenter from './components/TaskCenter.vue'
 import FileStation from './components/FileStation.vue'
@@ -35,6 +40,7 @@ import type { Config,Entry,Plan,Task,TreeNode,Group,Move,SizeTask,SidebarFavorit
 
 const view=ref<'files'|'tasks'>('files'),home=ref(''),locations=ref<{name:string;path:string}[]>([])
 const isWindows=ref(false),isMac=ref(false),localDisks=ref<DiskLocation[]>([]),localDisksLoading=ref(false),localDisksError=ref('')
+const diskAccessGuide=ref<InstanceType<typeof DiskAccessGuide>>()
 const canShowComputer=computed(()=>isWindows.value||isMac.value)
 const diskDetails=ref<Record<string,DiskState>>({})
 const ejectingDisk=ref('')
@@ -153,7 +159,9 @@ function closePane(pane:BrowserPane){
 
 const favorites=ref<SidebarFavorite[]>([]),favoritePicker=ref<InstanceType<typeof MoveDirectoryPicker>>()
 const sidebarReady=ref(false),favoriteBusy=ref(false)
-const canCollectFavorite=computed(()=>sidebarReady.value&&!running.value&&!favoriteBusy.value&&!sidebarHidden.value)
+const favoriteDrag=shallowRef<DragDropManager>(),pendingOrder=ref<SidebarFavorite[]>()
+const canSortFavorites=computed(()=>sidebarReady.value&&!running.value&&!favoriteBusy.value&&!sidebarHidden.value&&!dragPreview.value&&!resizingSidebar.value&&favorites.value.length>1)
+const canCollectFavorite=computed(()=>sidebarReady.value&&!running.value&&!favoriteBusy.value&&!sidebarHidden.value&&!favoriteDrag.value)
 let savedSidebar:SidebarState={version:1,width:220,hidden:false,favorites:[]},sidebarWrites=Promise.resolve(true)
 function writeSidebar(change:(state:SidebarState)=>SidebarState){
  const write=sidebarWrites.then(async()=>{
@@ -419,6 +427,16 @@ const operationDialog=ref<HTMLDialogElement>(),operationTask=ref<Task|null>(null
 const logDeleteDialog=ref<HTMLDialogElement>(),pendingLogDelete=ref<string|null>(null),deletingLogs=ref(false)
 const searchDialog=ref<HTMLDialogElement>(),searchInput=ref<HTMLInputElement>()
 const jumpDialog=ref<HTMLDialogElement>(),jumpInput=ref<HTMLInputElement>(),jumpPath=ref(''),jumping=ref(false)
+function recentPaths(){return recentDirectories.value?.snapshot()||[]}
+async function quickNavigate(target:string,signal:AbortSignal){
+ const pane=activePane.value,revision=pane.navRevision
+ const entry=await api<Entry>('EntryInfo',target)
+ if(signal.aborted)return
+ if(!entry.dir||entry.link)throw new Error('请选择实际目录，不支持文件或链接')
+ if(pane!==activePane.value||revision!==pane.navRevision||running.value)throw new Error('当前状态已变化，请重试')
+ const success=await navigate(entry.path,true,true,pane,false,signal)
+ if(!success&&!signal.aborted)throw new Error(pane.navigationError||'无法打开目录，请重试')
+}
 async function openJump(){
  activeMenu.value='';jumpPath.value=path.value||home.value;navigationError.value='';jumpDialog.value?.showModal()
  await nextTick();jumpInput.value?.focus();jumpInput.value?.select()
@@ -539,7 +557,7 @@ function navigateUp(pane=activePane.value){
  if(isDiskRoot(pane.path))void navigate(null,true,false,pane)
  else if(parent(pane.path)!==pane.path)void navigate(parent(pane.path),true,true,pane)
 }
-async function navigate(to:string|null,record=true,remember=record,pane=activePane.value,preserve=false){
+async function navigate(to:string|null,record=true,remember=record,pane=activePane.value,preserve=false,signal?:AbortSignal){
  if(!panes.value.includes(pane))return false
  if(to===null)return showComputer(record,pane)
  if(!to)return false
@@ -549,9 +567,16 @@ async function navigate(to:string|null,record=true,remember=record,pane=activePa
  if(!same&&pane.id===activePaneId.value)taskCenter.value?.close()
  cancelFileDrag();resetDirectorySizes(pane)
  const id=++pane.navRevision;pane.browserLoading=true;pane.navigationError=''
+ function finishNavigation(){
+  if(id!==pane.navRevision)return
+  pane.browserLoading=false
+  if(pane.refreshPending){pane.refreshPending=false;void refreshPane(pane)}
+ }
+ // Closing a quick jump must free the pane even if a network directory is slow.
+ signal?.addEventListener('abort',finishNavigation,{once:true})
  try{
   const data=await api<Entry[]>('List',to)
-  if(id!==pane.navRevision||!panes.value.includes(pane))return false
+  if(id!==pane.navRevision||!panes.value.includes(pane)||signal?.aborted)return false
   if(!same){
    rememberDirectorySort(pane)
    const sort=pane.directorySorts.get(pathKey(to))
@@ -566,12 +591,15 @@ async function navigate(to:string|null,record=true,remember=record,pane=activePa
   if(record)recordLocation(pane,to)
   if(remember)recentDirectories.value?.record(to)
   return true
- }catch(e){if(id===pane.navRevision&&panes.value.includes(pane)){pane.navigationError=friendlyError(e,'folder');if(!jumping.value)showToast(pane.navigationError,'error')};return false}
- finally{
-  if(id===pane.navRevision){
-   pane.browserLoading=false
-   if(pane.refreshPending){pane.refreshPending=false;void refreshPane(pane)}
+ }catch(e){
+  if(!signal?.aborted&&id===pane.navRevision&&panes.value.includes(pane)){
+   pane.navigationError=friendlyError(e,'folder')
+   if(!jumping.value&&!signal)showToast(pane.navigationError,'error')
   }
+  return false
+ }finally{
+  signal?.removeEventListener('abort',finishNavigation)
+  if(!signal?.aborted)finishNavigation()
  }
 }
 async function chooseBrowse(pane=activePane.value){
@@ -581,6 +609,46 @@ async function chooseBrowse(pane=activePane.value){
 async function browseSelected(to:string){
  const pane=browsePane;browsePane=undefined
  if(pane&&panes.value.includes(pane))await navigate(to,true,true,pane)
+}
+function cancelFavoriteSort(){
+ favoriteDrag.value?.actions.stop({canceled:true})
+}
+function startFavoriteSort(_:DragStartEvent,manager:DragDropManager){
+ favoriteDrag.value=manager
+ window.addEventListener('blur',cancelFavoriteSort)
+}
+watch(canSortFavorites,enabled=>{if(!enabled)cancelFavoriteSort()})
+onUnmounted(()=>window.removeEventListener('blur',cancelFavoriteSort))
+async function finishFavoriteSort(event:DragEndEvent){
+ window.removeEventListener('blur',cancelFavoriteSort)
+ favoriteDrag.value=undefined
+ const {source,target}=event.operation
+ if(event.canceled||!isSortable(source)||source.initialIndex===source.index)return
+ const from=source.initialIndex,to=source.index
+ const moving=favorites.value[from],anchor=favorites.value[to]
+ // dnd kit has already repositioned the row. Keep Vue in sync even if saving fails.
+ const preview=favorites.value.slice()
+ if(!moving||!anchor||moving.path!==source.id)return
+ preview.splice(from,1)
+ preview.splice(to,0,moving)
+ pendingOrder.value=preview
+ if(!target||!canSortFavorites.value){
+  await nextTick()
+  pendingOrder.value=undefined
+  return
+ }
+ favoriteBusy.value=true
+ try{
+  await writeSidebar(state=>{
+   const next=state.favorites.slice()
+   const start=next.findIndex(item=>item.path===moving.path)
+   const end=next.findIndex(item=>item.path===anchor.path)
+   if(start<0||end<0)return state
+   const [item]=next.splice(start,1)
+   next.splice(end,0,item!)
+   return {...state,favorites:next}
+  })
+ }finally{pendingOrder.value=undefined;favoriteBusy.value=false}
 }
 async function chooseFavorite(){try{await favoritePicker.value?.open(path.value||home.value)}catch(e){showToast(friendlyError(e),'error')}}
 async function collectFavorites(paths:string[]){
@@ -705,7 +773,27 @@ async function prepareRecovery(id:string){
  mergeResultDialog.value?.close();taskCenter.value?.close()
  try{await api('OpenRecovery',id)}catch(e){showToast(friendlyError(e),'error')}
 }
-const {preview:dragPreview,start:startFileDrag,registerRow:registerDragRow,cancelDrag:cancelFileDrag,startEntries:startStationDrag}=useFileDrag(selected,computed(()=>running.value||browserLoading.value||view.value!=='files'||atComputer.value),selectionScroll,(sources,target)=>fileActions.value?.dropEntries(sources,target),extraDropTarget,()=>[...paneScrolls.values()].filter(element=>!panes.value.find(pane=>pane.id===Number(element.closest<HTMLElement>('[data-pane-id]')?.dataset.paneId))?.browserLoading),{hit:(x,y)=>fileStation.value?.hit(x,y)??false,collect:collectStation},{hit:element=>canCollectFavorite.value&&!!element.closest('#sidebar-favorites'),collect:sources=>{void collectFavorites(sources.map(entry=>entry.path))}})
+let externalDragOriginPaneId:number|undefined
+function rememberExternalDragOrigin(event:PointerEvent){
+ const target=event.target as Element|null
+ const pane=target?.closest<HTMLElement>('[data-pane-id]')
+ if(!pane||!target?.closest('.file-entry-target')){externalDragOriginPaneId=undefined;return}
+ const paneId=Number(pane.dataset.paneId)
+ externalDragOriginPaneId=paneId!==activePaneId.value?activePaneId.value:undefined
+}
+function restoreExternalDragOrigin(){
+ const paneId=externalDragOriginPaneId
+ externalDragOriginPaneId=undefined
+ if(paneId===undefined||!panes.value.some(pane=>pane.id===paneId))return
+ activePaneId.value=paneId
+ selectionScroll.value=paneScrolls.get(paneId)
+}
+async function startExternalFileDrag(paths:string[]){
+ restoreExternalDragOrigin()
+ try{await api('StartExternalFileDrag',paths)}
+ catch(error){showToast(friendlyError(error),'error')}
+}
+const {preview:dragPreview,start:startFileDrag,registerRow:registerDragRow,cancelDrag:cancelFileDrag,startEntries:startStationDrag}=useFileDrag(selected,computed(()=>running.value||browserLoading.value||view.value!=='files'||atComputer.value),selectionScroll,(sources,target)=>fileActions.value?.dropEntries(sources,target),extraDropTarget,()=>[...paneScrolls.values()].filter(element=>!panes.value.find(pane=>pane.id===Number(element.closest<HTMLElement>('[data-pane-id]')?.dataset.paneId))?.browserLoading),{hit:(x,y)=>fileStation.value?.hit(x,y)??false,collect:collectStation},{hit:element=>canCollectFavorite.value&&!!element.closest('#sidebar-favorites'),collect:sources=>{void collectFavorites(sources.map(entry=>entry.path))}},startExternalFileDrag)
 function extraDropTarget(element:Element,insideList:boolean){
  const pane=panes.value.find(pane=>pane.id===Number(element.closest<HTMLElement>('[data-pane-id]')?.dataset.paneId))
  const blank=insideList&&pane&&!pane.browserLoading&&!element.closest('.file-entry-target,button,input,select,textarea,a,thead')
@@ -732,6 +820,7 @@ async function loadSearchIndexTask(){
 let offOperation:(()=>void)|undefined,offFavoriteDrop:(()=>void)|undefined,offClose:(()=>void)|undefined,offSearchLocate:(()=>void)|undefined,offSearchState:(()=>void)|undefined
 onMounted(async()=>{
  window.addEventListener('pointerdown',dismissMenu)
+ window.addEventListener('pointerdown',rememberExternalDragOrigin,true)
  window.addEventListener('resize',fitSidebar)
  window.addEventListener('blur',finishPaneResize)
  window.addEventListener('blur',finishSidebarResize)
@@ -749,13 +838,29 @@ onMounted(async()=>{
   tasks.value=[liveOperation.value,...tasks.value.filter(t=>t.id!==liveOperation.value!.id)]
   if(operationTask.value?.id===liveOperation.value.id&&liveOperation.value.status!=='running')void inspectTask(liveOperation.value)
  })
- try{const info=await api<{home:string;locations:{name:string;path:string}[];platform?:string;searchLocation?:SearchLocation}>('Home');home.value=info.home;locations.value=info.locations;isWindows.value=info.platform==='windows';isMac.value=info.platform==='darwin';void loadLocalDisks();await navigate(home.value);searchNavigationReady=true;if(info.searchLocation)await navigateSearchResult(info.searchLocation);if(pendingSearchNavigation){pendingSearchNavigation=false;await navigateSearchResult()};await loadTasks()}catch(e){searchNavigationReady=true;showToast(friendlyError(e),'error')}
+ try{
+  const info=await api<{home:string;locations:{name:string;path:string}[];platform?:string;searchLocation?:SearchLocation;showDiskAccessGuide?:boolean}>('Home')
+  home.value=info.home;locations.value=info.locations
+  isWindows.value=info.platform==='windows';isMac.value=info.platform==='darwin'
+  if(isMac.value&&info.showDiskAccessGuide){
+   await nextTick()
+   await diskAccessGuide.value?.open()
+   sidebarToggle.value?.focus({preventScroll:true})
+  }
+  void loadLocalDisks()
+  await navigate(home.value)
+  searchNavigationReady=true
+  if(info.searchLocation)await navigateSearchResult(info.searchLocation)
+  if(pendingSearchNavigation){pendingSearchNavigation=false;await navigateSearchResult()}
+  await loadTasks()
+ }catch(e){searchNavigationReady=true;showToast(friendlyError(e),'error')}
 })
-onUnmounted(()=>{searchTaskDisposed=true;offSearchState?.();groupFolderMotion.cancel();finishSidebarResize();finishPaneResize();resetDirectorySizes();offOperation?.();offFavoriteDrop?.();offClose?.();offSearchLocate?.();window.removeEventListener('pointerdown',dismissMenu);window.removeEventListener('resize',fitSidebar);window.removeEventListener('blur',finishPaneResize);window.removeEventListener('blur',finishSidebarResize)})
+onUnmounted(()=>{searchTaskDisposed=true;offSearchState?.();groupFolderMotion.cancel();finishSidebarResize();finishPaneResize();resetDirectorySizes();offOperation?.();offFavoriteDrop?.();offClose?.();offSearchLocate?.();window.removeEventListener('pointerdown',dismissMenu);window.removeEventListener('pointerdown',rememberExternalDragOrigin,true);window.removeEventListener('resize',fitSidebar);window.removeEventListener('blur',finishPaneResize);window.removeEventListener('blur',finishSidebarResize)})
 </script>
 
 <template>
  <AppToast ref="toast"/>
+ <DiskAccessGuide v-if="isMac" ref="diskAccessGuide" @error="showToast($event,'error')"/>
  <div class="app-shell" :class="{'tasks-page':view==='tasks','sidebar-hidden':sidebarHidden,'sidebar-resizing':resizingSidebar,'pane-resizing':resizingPane,'file-dragging':dragPreview}" :style="{'--sidebar-width':`${sidebarHidden?0:sidebarWidth}px`}">
   <div class="window-drag-region" aria-hidden="true"></div>
   <aside v-show="!sidebarHidden" id="app-sidebar" class="sidebar" aria-label="侧边栏">
@@ -775,14 +880,16 @@ onUnmounted(()=>{searchTaskDisposed=true;offSearchState?.();groupFolderMotion.ca
    <div class="sidebar-section locations-heading"><span>常用位置</span><button class="icon-button" aria-label="收藏目录" title="收藏目录" :disabled="!sidebarReady||running||favoriteBusy" @click="chooseFavorite"><Plus/></button></div>
    <div v-scrollbars="isWindows?false:undefined" class="sidebar-locations">
     <button v-for="(loc,i) in locations" :key="loc.path" :class="['nav-item location',{active:view==='files'&&pathKey(path)===pathKey(loc.path)}]" :aria-label="loc.name" :title="`${loc.name}：${loc.path}`" @click="view='files';navigate(loc.path)"><House v-if="i===0"/><Monitor v-else-if="loc.name==='桌面'"/><Download v-else-if="loc.name==='下载'"/><Document v-else/><span class="nav-label ellipsis">{{loc.name}}</span></button>
-    <div v-for="favorite in favorites" :key="favorite.path" class="favorite-location">
-     <button :class="['nav-item location',{active:favorite.dir&&view==='files'&&pathKey(path)===pathKey(favorite.path)}]" :data-favorite-path="favorite.path" :aria-label="base(favorite.path)" :title="favorite.path" :disabled="running||favoriteBusy||!favorite.dir&&browserLoading" @click="openFavorite(favorite)"><FileIcon :name="favorite.path" :dir="favorite.dir"/><span class="nav-label ellipsis">{{base(favorite.path)}}</span></button>
-     <button class="icon-button unpin-favorite" :aria-label="`取消收藏 ${base(favorite.path)}`" :title="`取消收藏 ${base(favorite.path)}`" :disabled="!sidebarReady||favoriteBusy" @click="unpinFavorite(favorite.path)"><Close/></button>
-    </div>
+    <DragDropProvider v-if="favorites.length" @dragStart="startFavoriteSort" @dragEnd="finishFavoriteSort">
+     <FavoriteRow v-for="(favorite,index) in pendingOrder||favorites" :key="favorite.path" :favorite="favorite" :index="index"
+      :active="favorite.dir&&view==='files'&&pathKey(path)===pathKey(favorite.path)" :sortable="canSortFavorites"
+      :disabled="running||favoriteBusy||!favorite.dir&&browserLoading" :unpin-disabled="!sidebarReady||favoriteBusy"
+      @open="openFavorite(favorite)" @unpin="unpinFavorite(favorite.path)"/>
+    </DragDropProvider>
    </div>
    </section>
    </div>
-   <div class="sidebar-footer"><AppSettings @error="showToast($event,'error')"/></div>
+   <div class="sidebar-footer"><AppSettings :is-mac="isMac" @disk-access="diskAccessGuide?.open()" @error="showToast($event,'error')"/></div>
    <div class="sidebar-resizer" role="separator" tabindex="0" aria-label="调整侧边栏宽度" aria-orientation="vertical" aria-controls="app-sidebar" :aria-valuemin="sidebarMin" :aria-valuemax="sidebarMax" :aria-valuenow="sidebarWidth" @pointerdown="startSidebarResize" @pointermove="resizeSidebar" @pointerup="finishSidebarResize" @pointercancel="finishSidebarResize" @lostpointercapture="finishSidebarResize" @keydown="sidebarKeys"></div>
   </aside>
   <main :class="{'browser-preview':!native}">
@@ -806,6 +913,7 @@ onUnmounted(()=>{searchTaskDisposed=true;offSearchState?.();groupFolderMotion.ca
          </template>
          <template v-else-if="menu==='功能'">
           <button role="menuitem" @click="openFeature('search')"><Search/>全局搜索</button>
+          <button role="menuitem" @click="openFeature('large')"><Files/>查找大文件</button>
           <div class="context-separator" role="separator"></div>
           <button role="menuitem" :disabled="!path||browserLoading" @click="beginArchive"><Operation/>按属性归档</button>
           <button role="menuitem" :disabled="toolsDisabled" @click="beginMerge()"><Operation/>归并目录</button>
@@ -821,6 +929,8 @@ onUnmounted(()=>{searchTaskDisposed=true;offSearchState?.();groupFolderMotion.ca
         </div>
        </div>
       </div>
+      <QuickJump :mac="isMac" :favorites="favorites" :recent="recentPaths" :navigate="quickNavigate"
+       :disabled="running||browserLoading||favoriteBusy||!!favoriteDrag||!!dragPreview||resizingPane||resizingSidebar"/>
       <button class="icon-button split-button" :class="{active:panes.length>1}" aria-label="分屏" :title="panes.length>=5?'已达到最多 5 屏':'分屏（最多 5 屏）'" :disabled="panes.length>=5" @click="splitPane"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M12 4v16"/></svg></button>
       <button v-if="!atComputer" class="icon-button" aria-label="刷新当前目录" title="刷新当前目录" :disabled="!path||browserLoading" @click="refreshCurrentFiles"><Refresh :class="{spin:browserLoading}"/></button>
       <button v-if="!atComputer" class="icon-button" :class="{'search-active':search}" aria-label="搜索当前目录" :title="search?`搜索：${search}`:'搜索当前目录'" @click="openSearch"><Search/></button>
@@ -854,8 +964,8 @@ onUnmounted(()=>{searchTaskDisposed=true;offSearchState?.();groupFolderMotion.ca
      <RecentDirectories ref="recentDirectories" @open="taskCenter?.close();fileStation?.close()" @navigate="navigate($event)" @error="showToast($event,'error')"/>
      </template>
      <template v-else><span class="task-history-count" role="status" aria-live="polite">{{taskVisibleCount}} 条记录<span v-if="taskVisibleCount!==tasks.length"> / 共 {{tasks.length}} 条</span></span><span class="task-history-order">按时间倒序</span><span class="status-spacer"></span></template>
-     <TaskCenter ref="taskCenter" :size-tasks="sizeTasks" :operation="centerOperation" :running="running" :session="centerRevision" :search-index="searchIndexTask" :search-error="searchIndexError" @retry="calculateDirectorySize" @open="recentDirectories?.close();fileStation?.close()" @inspect="inspectTask">
-      <TaskDetails v-if="centerOperation&&!centerOperation.operation" :task="centerOperation" @close="taskCenter?.close()" @cancel="cancelTask" @reports="openReports" @export="exportReports" @recovery="prepareRecovery" @rescan="prepareRecovery(centerOperation.id)"/>
+     <TaskCenter ref="taskCenter" animate-count :size-tasks="sizeTasks" :operation="centerOperation" :running="running" :session="centerRevision" :search-index="searchIndexTask" :search-error="searchIndexError" @retry="calculateDirectorySize" @open="recentDirectories?.close();fileStation?.close()" @inspect="inspectTask">
+      <TaskDetails animate-count v-if="centerOperation&&!centerOperation.operation" :task="centerOperation" @close="taskCenter?.close()" @cancel="cancelTask" @reports="openReports" @export="exportReports" @recovery="prepareRecovery" @rescan="prepareRecovery(centerOperation.id)"/>
 
      </TaskCenter>
      <FileStation ref="fileStation" :entries="stationEntries" :running="running||view!=='files'" :drag-preview="dragPreview" @open="taskCenter?.close();recentDirectories?.close();fileActions?.close()" @clear="stationEntries=[]" @copy="fileActions?.copyEntries($event)" @copy-path="copyPath" @move="fileActions?.moveEntries($event)" @remove="unstageStation" @delete="fileActions?.deleteEntries($event)" @info="stationInfo" @drag-start="startStationDrag" @cancel-drag="cancelFileDrag"/>

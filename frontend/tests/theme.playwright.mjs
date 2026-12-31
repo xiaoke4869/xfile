@@ -27,7 +27,7 @@ export default async function(page,origin='http://127.0.0.1:5173'){
   assert(await theme()==='dark','重载未保留手动深色')
   await page.getByRole('button',{name:'设置',exact:true}).click()
   assert(await page.getByRole('menuitemradio',{name:'深色',checked:true}).count()===1,'选中标记错误')
-  await page.keyboard.press('Escape')
+  await page.getByRole('menuitemradio',{name:'深色',checked:true}).press('Escape')
   await choose('浅色');await page.reload();await ready()
   await page.emulateMedia({colorScheme:'dark'})
   assert(await theme()==='light','手动浅色未保存或被覆盖')

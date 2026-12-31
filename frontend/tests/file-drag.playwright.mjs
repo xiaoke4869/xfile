@@ -93,8 +93,8 @@ export default async function(page,origin='http://127.0.0.1:5173'){
 
  // Sidebar drops add shortcuts; file movement remains inside the file panes.
  await reset();await choose([a,b])
- const hint=await page.locator('.favorite-drop-hint').boundingBox()
- await moveTo(a,{x:hint.x+20,y:hint.y+hint.height/2})
+ const favorites=await page.locator('#sidebar-favorites .locations-heading').boundingBox()
+ await moveTo(a,{x:favorites.x+20,y:favorites.y+favorites.height/2})
  assert(await page.locator('#sidebar-favorites.collecting').count()===1,'收藏区未高亮')
  assert((await page.locator('.file-drag-preview').textContent()).includes('收藏 2 个项目'),'收藏数量错误')
  await release();await page.waitForFunction(()=>!window.dragFixture.state.favoriteBusy)
@@ -136,6 +136,18 @@ export default async function(page,origin='http://127.0.0.1:5173'){
  await page.waitForFunction(()=>document.querySelector('.table-scroll').scrollTop>160)
  await page.keyboard.press('Escape');await release();await noDrag()
  checks.push('Esc/失焦/指针丢失/视图过滤分页排序导航取消与边缘自动滚动')
+
+ await reset();await choose([a,b]);
+ const externalFrom=await point(a),externalY=externalFrom.y
+ await page.mouse.move(externalFrom.x,externalY);await page.mouse.down();
+ await page.mouse.move(-8,externalY,{steps:4});
+ await frame();
+ assert(await page.evaluate(()=>window.dragFixture.externalRequests.length===1),'越窗未发起外部文件拖动请求')
+ assert(await page.evaluate(()=>JSON.stringify(window.dragFixture.externalRequests[0].paths)===JSON.stringify(['/drag/10-a.txt','/drag/11-b.txt'])),'外部拖动未携带当前选择')
+ assert(!await page.evaluate(()=>window.dragFixture.request),'越窗触发了应用内文件操作')
+ assert(await page.evaluate(()=>!window.dragFixture.state.dragPreview),'越窗后拖动状态未清理')
+ await page.mouse.up();await noDrag()
+ checks.push('越窗外部拖动请求、选择传递及内部操作隔离')
 
  await reset();await choose([a,b]);await begin(a,c);await release();nested=await finish(b)
  assert(await page.evaluate(b=>window.dragFixture.listing.some(e=>e.path===b)&&window.dragFixture.state.centerOperation.status==='partial_failed',b),'部分失败未保留来源或状态')

@@ -12,10 +12,14 @@ package search
 #include <stdlib.h>
 #include <uuid/uuid.h>
 
-static int xf_directory_batch(int fd, void *buf, size_t cap, int *err) {
+static int xf_directory_batch(int fd, void *buf, size_t cap, int sizes, int *err) {
     struct attrlist attrs = {0};
     attrs.bitmapcount = ATTR_BIT_MAP_COUNT;
     attrs.commonattr = ATTR_CMN_RETURNED_ATTRS | ATTR_CMN_NAME | ATTR_CMN_OBJTYPE | ATTR_CMN_FLAGS | ATTR_CMN_FILEID;
+    if (sizes) {
+        attrs.commonattr |= ATTR_CMN_MODTIME;
+        attrs.fileattr = ATTR_FILE_DATALENGTH;
+    }
     int count = getattrlistbulk(fd, &attrs, buf, cap, FSOPT_PACK_INVAL_ATTRS);
     *err = count < 0 ? errno : 0;
     return count;
@@ -39,6 +43,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"unicode/utf8"
@@ -51,14 +56,20 @@ func readDirectory(ctx context.Context, path string, visit func(dirItem) error) 
 		return err
 	}
 	defer f.Close()
-	buf := make([]byte, 64<<10)
+	batch := directoryBufferPool.Get().(*[64 << 10]byte)
+	defer directoryBufferPool.Put(batch)
+	buf := batch[:]
 	firstBatch := true
+	var sizes C.int
+	if ctx.Value(sizeScanKey{}) != nil {
+		sizes = 1
+	}
 	for {
 		if err = ctx.Err(); err != nil {
 			return err
 		}
 		var errno C.int
-		count := int(C.xf_directory_batch(C.int(f.Fd()), unsafe.Pointer(&buf[0]), C.size_t(len(buf)), &errno))
+		count := int(C.xf_directory_batch(C.int(f.Fd()), unsafe.Pointer(&buf[0]), C.size_t(len(buf)), sizes, &errno))
 		if count < 0 {
 			if firstBatch && (errno == C.ENOTSUP || errno == C.EINVAL) {
 				return readDarwinFallback(ctx, path, visit)
@@ -93,8 +104,35 @@ func readDirectory(ctx context.Context, path string, visit func(dirItem) error) 
 			}
 			item := dirItem{Name: string(raw)}
 			typ := binary.LittleEndian.Uint32(rec[32:])
-			flags := binary.LittleEndian.Uint32(rec[36:])
-			item.Object = binary.LittleEndian.Uint64(rec[40:])
+			// ATTR_CMN_MODTIME precedes flags and file ID in the packed record.
+			pos := 36
+			if sizes != 0 {
+				if length < 64 || nameOffset < 64 {
+					return errors.New("目录批量时间记录被截断")
+				}
+				if attrs&uint32(C.ATTR_CMN_MODTIME) != 0 {
+					item.Modified = int64(binary.LittleEndian.Uint64(rec[36:]))*1000 + int64(binary.LittleEndian.Uint64(rec[44:]))/1e6
+				}
+				pos += 16
+				if typ == 1 {
+					item.Regular = true
+					if binary.LittleEndian.Uint32(rec[16:])&uint32(C.ATTR_FILE_DATALENGTH) != 0 {
+						if length < 72 || nameOffset < 72 {
+							return errors.New("目录批量大小记录被截断")
+						}
+						item.Size = int64(binary.LittleEndian.Uint64(rec[64:]))
+					} else {
+						// A filesystem may support bulk enumeration but omit length.
+						info, e := os.Lstat(filepath.Join(path, item.Name))
+						if e != nil || !info.Mode().IsRegular() {
+							return errors.New("文件大小无法读取")
+						}
+						item.Size = info.Size()
+					}
+				}
+			}
+			flags := binary.LittleEndian.Uint32(rec[pos:])
+			item.Object = binary.LittleEndian.Uint64(rec[pos+4:])
 			if typ == 2 {
 				item.Flags |= flagDir
 			}
@@ -125,7 +163,7 @@ func readDarwinFallback(ctx context.Context, path string, visit func(dirItem) er
 			if e := ctx.Err(); e != nil {
 				return e
 			}
-			n := dirItem{Name: i.Name(), Object: objectID(i)}
+			n := dirItem{Name: i.Name(), Object: objectID(i), Size: i.Size(), Modified: i.ModTime().UnixMilli(), Regular: i.Mode().IsRegular()}
 			if i.IsDir() {
 				n.Flags |= flagDir
 			}

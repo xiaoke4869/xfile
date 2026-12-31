@@ -23,7 +23,7 @@ type FeatureContext struct {
 }
 
 var featureTitles = map[string]string{
-	"search":  "全局搜索",
+	"search": "全局搜索", "large": "查找大文件",
 	"archive": "按属性归档", "compare": "双目录对比与合并", "directories": "从文本创建目录",
 	"merge": "归并目录", "extract": "递归提取文件", "structure": "导出目录结构",
 }
@@ -460,7 +460,7 @@ func (s *FileService) configureWindow(window *application.WebviewWindow) {
 		delete(s.featureContexts, name)
 		delete(s.windowTasks, name)
 		delete(s.windowJobs, name)
-		if name == "feature-search" {
+		if name == "feature-search" || name == "feature-large" {
 			s.closeSearchOwner(session)
 		}
 		if name == "feature-compare" {

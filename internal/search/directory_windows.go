@@ -33,7 +33,9 @@ func readDirectory(ctx context.Context, path string, visit func(dirItem) error) 
 		return err
 	}
 	defer windows.CloseHandle(h)
-	buf := make([]byte, 64<<10)
+	batch := directoryBufferPool.Get().(*[64 << 10]byte)
+	defer directoryBufferPool.Put(batch)
+	buf := batch[:]
 	firstBatch := true
 	for {
 		if err = ctx.Err(); err != nil {
@@ -78,7 +80,7 @@ func readWindowsFallback(ctx context.Context, path string, visit func(dirItem) e
 			return e
 		}
 		if name != "." && name != ".." {
-			n := dirItem{Name: name}
+			n := dirItem{Name: name, Regular: data.FileAttributes&(0x10|0x400|0x40) == 0, Size: int64(data.FileSizeHigh)<<32 | int64(data.FileSizeLow), Modified: data.LastWriteTime.Nanoseconds() / 1e6}
 			n.Object, err = pathObjectID(filepath.Join(path, name), nil)
 			if err != nil {
 				return err

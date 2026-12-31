@@ -140,6 +140,9 @@ func parseWindowsDirectory(data []byte, visit func(dirItem) error) error {
 		}
 		attrs := binary.LittleEndian.Uint32(data[56:])
 		item := dirItem{Name: name, Object: binary.LittleEndian.Uint64(data[96:])}
+		item.Size = int64(binary.LittleEndian.Uint64(data[40:]))
+		item.Modified = int64(binary.LittleEndian.Uint64(data[24:]))/10000 - 11644473600000
+		item.Regular = attrs&(0x10|0x400|0x40) == 0
 		if attrs&0x10 != 0 {
 			item.Flags |= flagDir
 		}

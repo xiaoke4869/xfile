@@ -1,0 +1,15 @@
+.task-calendar .calendar-scroll{min-height:0;overflow:auto;padding:6px 14px}
+.task-calendar .rdp-root{
+ --rdp-day-width:min(38px,calc((100vw - 56px) / 7));--rdp-day-height:36px;
+ --rdp-day_button-width:min(34px,var(--rdp-day-width));--rdp-day_button-height:34px;
+ --rdp-accent-color:var(--accent-fill);--rdp-accent-background-color:var(--file-selected);
+ --rdp-today-color:var(--accent);--rdp-range_middle-color:var(--text);
+ --rdp-range_start-color:var(--on-accent);--rdp-range_end-color:var(--on-accent)
+}
+.task-calendar .rdp-root .rdp-selected{font-size:13px;font-weight:600}
+.task-calendar .rdp-caption_label{font-size:14px}
+.task-calendar .rdp-chevron{fill:var(--accent)}
+.task-calendar .rdp-day:not(.rdp-selected) .rdp-day_button:hover{background-color:var(--hover)}
+.task-calendar :is(.rdp-range_start,.rdp-range_end,.rdp-selected:not(.rdp-range_middle)) .rdp-day_button{background:var(--accent-fill);color:var(--on-accent)}
+.task-calendar .calendar-actions{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-top:1px solid var(--line-subtle);flex:none}
+.task-calendar .calendar-actions .button{height:32px;min-height:32px;border-radius:999px;padding:5px 14px}

@@ -16,7 +16,13 @@ setTransport({async call(object,method,windowName,request){
  const name=request.methodName.split('.').pop(),args=request.args;f.calls.push({name,args})
  const sidebar=mockSidebar(request);if(sidebar)return sidebar.value
  if(name==='RecordSystemLog')return
- if(name==='Home')return {home,locations:[{name:'个人目录',path:home},{name:'桌面',path:home+(platform==='windows'?'\\Desktop':'/Desktop')}],platform}
+ if(name==='Home')return {home,locations:[{name:'个人目录',path:home},{name:'桌面',path:home+(platform==='windows'?'\\Desktop':'/Desktop')}],platform,showDiskAccessGuide:params.has('guide')&&!sessionStorage.getItem('diskFixture.guideSeen')}
+ if(name==='FinishDiskAccessGuide'){
+  if(f.holdGuide)await new Promise(resolve=>f.releaseGuide=resolve)
+  if(f.guideError)throw Error(f.guideError)
+  sessionStorage.setItem('diskFixture.guideSeen','1')
+  return
+ }
  if(name==='Tasks')return []
  if(name==='LocalDisks'){
   const snapshot=structuredClone(f.disks)

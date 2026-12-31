@@ -10,7 +10,7 @@ import { nextTick } from 'vue'
 window.webkit={messageHandlers:{external:{postMessage(){}}}}
 const entry=(name,dir=false,link=false)=>({path:'/drag/'+name,name:name.split('/').pop(),dir,link,size:10,modified:0})
 const initial=[entry('00-target',true),entry('00-target/receiver.txt'),entry('00-target/sub',true),entry('00-target/sub/deep.txt'),entry('01-source',true),entry('01-source/child.txt'),entry('02-other',true),entry('10-a.txt'),entry('11-b.txt'),entry('12-c.txt'),entry('13-link',false,true),...Array.from({length:65},(_,i)=>entry(`20-scroll-${String(i).padStart(2,'0')}.txt`))]
-const calls=[],unhandled=[]
+const calls=[],externalRequests=[],unhandled=[]
 const textFiles=new Map()
 let listing=[...initial],logs=[],request,heldList
 const deniedLists=new Set()
@@ -27,6 +27,10 @@ setTransport({async call(object,method,windowName,data){
  const sidebar=mockSidebar(data);if(sidebar)return sidebar.value
  if(data.methodName?.endsWith('.RecordSystemLog'))return
  const name=data.methodName.split('.').pop(),args=data.args;calls.push({name,args})
+ if(name==='StartExternalFileDrag'){
+  externalRequests.push({paths:[...(args[0]||[])]})
+  return
+ }
  if(name==='Home')return {home:'/drag',locations:[{name:'系统目录',path:'/system'}]}
  if(name==='Tasks')return [...logs]
  if(name==='List'){
@@ -63,7 +67,7 @@ setTransport({async call(object,method,windowName,data){
 await (await import('../src/main.ts')).ready
 const state=document.querySelector('#app').__vue_app__._instance.setupState
 const flush=async()=>{for(let i=0;i<30;i++)await nextTick()}
-async function reset(){if(request)throw new Error('操作未完成');listing=[...initial];deniedLists.clear();state.expandedDirectories={};await state.navigate('/drag');await flush();document.querySelector('.table-scroll').scrollTop=0}
+async function reset(){if(request)throw new Error('操作未完成');listing=[...initial];externalRequests.length=0;deniedLists.clear();state.expandedDirectories={};await state.navigate('/drag');await flush();document.querySelector('.table-scroll').scrollTop=0}
 async function compact(){listing=listing.filter(e=>!e.name.startsWith('20-scroll'));await state.navigate('/drag');await flush()}
 async function finish(failure=''){
  const job=request;if(!job)throw new Error('没有正在执行的拖拽操作');request=undefined
@@ -89,5 +93,5 @@ async function finish(failure=''){
  const task={...job.task,status:failure?'partial_failed':'succeeded',moved:items.filter(i=>!i.error).length,total:items.length,items}
  logs[0]=task;publish(task);job.resolve(job.name==='GroupFiles'?{folder,items}:{items});await flush();return folder
 }
-window.dragFixture={state,initial,calls,unhandled,textFiles,reset,compact,finish,flush,deniedLists,setListing(next){listing=next},deferList(path){heldList={path}},releaseList(){const held=heldList;heldList=undefined;held.resolve(held.result)},get request(){return request},get listing(){return listing},get logs(){return logs}}
+window.dragFixture={state,initial,calls,externalRequests,unhandled,textFiles,reset,compact,finish,flush,deniedLists,setListing(next){listing=next},deferList(path){heldList={path}},releaseList(){const held=heldList;heldList=undefined;held.resolve(held.result)},get request(){return request},get listing(){return listing},get logs(){return logs}}
 </script></body></html>

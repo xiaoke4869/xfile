@@ -7,7 +7,8 @@ export default async function(page,origin='http://127.0.0.1:5173'){
  await page.evaluate(()=>window.logFixture.state.navigate('/missing'))
  assert(await page.locator('.toast-error .toast-message').textContent()==='文件夹不存在','目录不存在提示不够简洁')
  await page.waitForFunction(()=>window.logFixture.logs.some(record=>record[1]==='List'))
- assert(await page.evaluate(()=>window.logFixture.logs.some(record=>record[2].includes(window.logFixture.raw)&&record[3].includes('Error'))),'原始异常或堆栈未记录')
+ // WebKit's stack begins with the call site and omits the Error header.
+ assert(await page.evaluate(()=>window.logFixture.logs.some(record=>record[1]==='List'&&record[2].includes(window.logFixture.raw)&&/system-log\.html.*:\d+:\d+/.test(record[3]))),'原始异常或堆栈未记录')
  assert(await page.evaluate(()=>window.logFixture.state.path==='/home'),'失败导航改变目录')
  await page.evaluate(()=>{
   const error=new Error('window failure /Users/private/path')

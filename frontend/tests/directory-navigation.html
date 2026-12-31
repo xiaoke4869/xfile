@@ -36,7 +36,8 @@ setTransport({async call(object,method,windowName,request){
 await (await import('../src/main.ts')).ready
 const state=document.querySelector('#app').__vue_app__._instance.setupState
 const assert=(condition,message)=>{if(!condition)throw new Error(message)}
-const flush=async()=>{for(let i=0;i<12;i++)await nextTick()}
+// Let the simulated native bridge and Vue both settle before checking a navigation.
+const flush=async()=>{await new Promise(resolve=>setTimeout(resolve,0));await nextTick()}
 const pickerReady=async()=>{await flush();for(let i=0;i<100&&document.querySelector('.directory-picker[open] .picker-content')?.getAttribute('aria-busy')==='true';i++)await new Promise(resolve=>setTimeout(resolve,10));await flush()}
 const button=(scope,text)=>[...scope.querySelectorAll('button')].find(b=>b.textContent.trim()===text)
 const menu=async name=>{button(document.querySelector('.browser-toolbar .toolbar-menus'),name).click();await flush()}

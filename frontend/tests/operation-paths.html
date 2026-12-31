@@ -31,8 +31,10 @@ const flush=async()=>{for(let i=0;i<20;i++)await nextTick();await new Promise(re
 const assert=(value,message)=>{if(!value)throw new Error(message)}
 window.operationPathsFixture={state,task,source,target,copied}
 try{
- await flush();document.querySelector('[aria-label="任务与日志"]').click();await flush()
- document.querySelector('.task-card .button').click();await flush()
+ // File operation results are opened from the task center. History has its own details dialog.
+ await flush();state.beginCenterTask('operation');state.centerOperation=task
+ document.querySelector('[aria-label="任务中心"]').click();await flush()
+ document.querySelector('.center-operation').click();await flush()
  const dialog=document.querySelector('.operation-dialog'),item=dialog.querySelector('.operation-item')
  assert(dialog.open,'查看结果未打开')
  const paths=[...item.querySelectorAll('.info-path')],heading=item.querySelector('h3'),status=item.querySelector('.operation-item-heading>span')

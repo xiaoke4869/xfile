@@ -1,0 +1,12 @@
+.quick-jump [cmdk-root]{display:flex;flex-direction:column;min-height:0}
+.quick-jump input[cmdk-input]{margin:12px 14px 6px;flex:none}
+.quick-jump input[cmdk-input]:focus{border-color:var(--accent-border)}
+.quick-jump .jump-scroll{overflow:auto;min-height:0;max-height:340px;padding:0 10px 10px;overscroll-behavior:contain}
+.quick-jump [cmdk-empty]{padding:22px;text-align:center;color:var(--muted)}
+.quick-jump [cmdk-group-heading]{padding:10px;font-size:12px;color:var(--muted)}
+.quick-jump [cmdk-item]{cursor:pointer;display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:5px}
+.quick-jump [cmdk-item] span{min-width:0;overflow-wrap:anywhere}
+.quick-jump [cmdk-item] strong{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.quick-jump [cmdk-item] small{display:block;color:var(--text-secondary);font-size:11px;margin-top:3px}
+.quick-jump [cmdk-item][aria-selected=true]{background:var(--file-selected)}
+.quick-jump[aria-busy=true] [cmdk-item]{cursor:progress}

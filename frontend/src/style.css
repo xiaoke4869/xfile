@@ -23,7 +23,7 @@
 
 .structure-toolbar{display:flex;gap:10px;align-items:center;padding:22px 28px;border-bottom:1px solid var(--line);flex-shrink:0}.structure-toolbar>div{flex:1;min-width:0}.structure-toolbar p{font-size:11px;color:var(--muted);overflow-wrap:anywhere;margin-top:5px}.structure-text{margin:0;padding:26px 30px;overflow:auto;flex:1;min-height:0;font:13px/15px Menlo,Monaco,"SFMono-Regular",Consolas,"Liberation Mono",monospace;white-space:pre;tab-size:4}
 
-.locations-heading{display:flex;align-items:center;justify-content:space-between;padding:0 2px 7px 10px;flex-shrink:0}.sidebar-locations{min-height:0;overflow:auto}.favorite-location{position:relative}.favorite-location>.nav-item{padding-right:32px}.unpin-favorite{position:absolute;right:3px;top:5px;opacity:0}.favorite-location:hover .unpin-favorite,.favorite-location:focus-within .unpin-favorite{opacity:1}.unpin-favorite svg{width:13px;height:13px}
+.locations-heading{display:flex;align-items:center;justify-content:space-between;padding:0 2px 7px 10px;flex-shrink:0}.sidebar-locations{min-height:0;overflow:auto}.favorite-location{position:relative}.unpin-favorite{position:absolute;right:3px;top:5px;opacity:0}.favorite-location:hover .unpin-favorite,.favorite-location:focus-within .unpin-favorite{opacity:1}.unpin-favorite svg{width:13px;height:13px}
 
 .with-help{display:inline-flex;align-items:center;gap:4px}.load-more .with-help{display:flex;justify-content:center}.excluded summary .help-trigger{margin-left:4px}
 
@@ -153,6 +153,11 @@
 .browser-toolbar>.sidebar-toggle[aria-pressed=true]{color:var(--accent)}
 .browser-toolbar>.icon-button svg,.browser-toolbar>.nav-buttons svg{width:16px;height:16px}
 .browser-toolbar :disabled{opacity:.46}
+@media(max-width:780px){
+ .browser-toolbar .toolbar-actions{gap:2px}
+ .browser-toolbar .menu-trigger{padding-inline:4px}
+ .browser-toolbar .menu-trigger svg{display:none}
+}
 .tasks-heading>.heading-actions{margin-left:auto}
 .native-mac .sidebar-hidden>.window-drag-region{width:88px;height:50px}
 @media(prefers-reduced-motion:reduce){input,select{transition:none}}

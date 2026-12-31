@@ -7,7 +7,7 @@ type Axis = 'x' | 'y' | undefined
 type ScrollbarBinding = Axis | false
 const instances = new WeakMap<HTMLElement, { instance: OverlayScrollbars; axis: Axis }>()
 
-function mount(element: HTMLElement, axis: Axis) {
+export function mountScrollbars(element: HTMLElement, axis: Axis) {
  // Keep the original viewport: selection, drag scrolling and dialog refs use it directly.
  const instance = OverlayScrollbars({ target: element, elements: { viewport: element } }, {
   overflow: { x: axis === 'y' ? 'hidden' : 'scroll', y: axis === 'x' ? 'hidden' : 'scroll' },
@@ -18,10 +18,11 @@ function mount(element: HTMLElement, axis: Axis) {
   scrollbar.addEventListener('pointerdown', event => event.stopPropagation())
  }
  instances.set(element, { instance, axis })
+ return () => { instance.destroy(); instances.delete(element) }
 }
 
 export const vScrollbars: ObjectDirective<HTMLElement, ScrollbarBinding> = {
- mounted(element, { value }) { if (value !== false) mount(element, value) },
+ mounted(element, { value }) { if (value !== false) mountScrollbars(element, value) },
  updated(element, { value }) {
   const current = instances.get(element)
   if (current && (value === false || current.axis !== value)) {
@@ -29,7 +30,7 @@ export const vScrollbars: ObjectDirective<HTMLElement, ScrollbarBinding> = {
    instances.delete(element)
   }
   if (value === false) return
-  if (!instances.has(element)) mount(element, value)
+  if (!instances.has(element)) mountScrollbars(element, value)
   const instance = instances.get(element)!.instance
   // Vue may replace a text-only node's contents; restore the library-owned scrollbars.
   for (const { scrollbar } of [instance.elements().scrollbarHorizontal, instance.elements().scrollbarVertical]) {

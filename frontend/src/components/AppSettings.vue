@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { vScrollbars } from '../scrollbars'
 import { nextTick,onMounted,onUnmounted,ref,useId } from 'vue'
-import { Check,Close,Document,InfoFilled,Monitor,Moon,Setting,Sunny } from '@element-plus/icons-vue'
+import { Check,Close,Document,InfoFilled,Lock,Monitor,Moon,Setting,Sunny } from '@element-plus/icons-vue'
 import { Browser } from '@wailsio/runtime'
 import { api,native } from '../api'
 import { friendlyError } from '../errors'
@@ -12,7 +12,8 @@ import appIcon from '../../../build/appicon.png'
 
 const id=useId(),menu=ref<HTMLElement>(),trigger=ref<HTMLButtonElement>(),item=ref<HTMLButtonElement>(),about=ref<HTMLDialogElement>(),opened=ref(false)
 const repository='https://github.com/xiaoke4869/xfile',linkError=ref('')
-const emit=defineEmits<{error:[message:string]}>()
+defineProps<{isMac:boolean}>()
+const emit=defineEmits<{error:[message:string];diskAccess:[]}>()
 const openingLogs=ref(false)
 function dismiss(event:PointerEvent){if(!menu.value?.contains(event.target as Node))opened.value=false}
 async function openMenu(){opened.value=true;await nextTick();item.value?.focus()}
@@ -36,6 +37,7 @@ async function openLogs(){
  finally{openingLogs.value=false;trigger.value?.focus()}
 }
 function showAbout(){opened.value=false;linkError.value='';about.value?.showModal()}
+function showDiskAccess(){opened.value=false;trigger.value?.focus();emit('diskAccess')}
 function chooseTheme(value:ThemePreference){setThemePreference(value);opened.value=false;trigger.value?.focus()}
 async function openRepository(event:MouseEvent){
  if(!native)return
@@ -57,6 +59,7 @@ onUnmounted(()=>window.removeEventListener('pointerdown',dismiss))
     <button role="menuitemradio" :aria-checked="themePreference==='dark'" @click="chooseTheme('dark')"><Moon aria-hidden="true"/><span>深色</span><Check v-if="themePreference==='dark'" class="theme-check" aria-hidden="true"/></button>
    </div>
    <div class="context-separator" role="separator"></div>
+   <button v-if="isMac" role="menuitem" @click="showDiskAccess"><Lock aria-hidden="true"/>完全磁盘访问权限</button>
    <button role="menuitem" @click="showAbout"><InfoFilled/>关于 XFile</button>
    <button role="menuitem" :disabled="openingLogs" @click="openLogs"><Document/>系统日志</button>
   </div>

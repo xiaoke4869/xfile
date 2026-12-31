@@ -82,6 +82,8 @@ export default async function(page,origin='http://127.0.0.1:5173'){
  await page.waitForFunction(()=>window.searchFixture.clipboard.cut)
  await file.click({button:'right'});await page.getByRole('menuitem',{name:'在文件浏览窗口定位',exact:true}).click()
  assert((await page.evaluate(()=>window.searchFixture.actions.at(-1)))[1]==='locate','定位动作错误')
+ // The footer acts on the current selection, not the previous context-menu target.
+ await file.click()
  await page.evaluate(()=>window.searchFixture.actionError='文件已被替换，无法操作原项目')
  await page.getByRole('button',{name:'打开',exact:true}).click()
  await page.waitForFunction(()=>window.searchFixture.calls.some(call=>call.name==='SearchResultAction'&&call.args[1]==='open'))

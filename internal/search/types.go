@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/text/cases"
@@ -147,10 +148,19 @@ type tree struct {
 	Checkpoint uint64
 	WatchID    string
 }
+
+// sizeScanKey enables the additional bulk attributes only for size scans.
+type sizeScanKey struct{}
+
+// Reuse native enumeration buffers across the bounded directory workers.
+var directoryBufferPool = sync.Pool{New: func() any { return new([64 << 10]byte) }}
+
 type dirItem struct {
-	Name   string
-	Object uint64
-	Flags  uint8
+	Size, Modified int64
+	Regular        bool
+	Name           string
+	Object         uint64
+	Flags          uint8
 }
 
 type watchState struct {

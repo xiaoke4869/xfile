@@ -50,6 +50,10 @@ func watchRoot(ctx context.Context, path string, _ *tree, notify func(watchNotic
 		windows.CloseHandle(h)
 		return watchState{Mode: "scan"}, err
 	}
+	mask := uint32(windows.FILE_NOTIFY_CHANGE_FILE_NAME | windows.FILE_NOTIFY_CHANGE_DIR_NAME | windows.FILE_NOTIFY_CHANGE_ATTRIBUTES | windows.FILE_NOTIFY_CHANGE_SECURITY)
+	if ctx.Value(sizeScanKey{}) != nil {
+		mask |= windows.FILE_NOTIFY_CHANGE_SIZE | windows.FILE_NOTIFY_CHANGE_LAST_WRITE
+	}
 	go func() {
 		defer windows.CloseHandle(h)
 		defer windows.CloseHandle(event)
@@ -57,7 +61,7 @@ func watchRoot(ctx context.Context, path string, _ *tree, notify func(watchNotic
 		for {
 			ov := windows.Overlapped{HEvent: event}
 			_ = windows.ResetEvent(event)
-			err := windows.ReadDirectoryChanges(h, &buf[0], uint32(len(buf)), true, windows.FILE_NOTIFY_CHANGE_FILE_NAME|windows.FILE_NOTIFY_CHANGE_DIR_NAME|windows.FILE_NOTIFY_CHANGE_ATTRIBUTES|windows.FILE_NOTIFY_CHANGE_SECURITY, nil, &ov, 0)
+			err := windows.ReadDirectoryChanges(h, &buf[0], uint32(len(buf)), true, mask, nil, &ov, 0)
 			if err != nil && err != windows.ERROR_IO_PENDING {
 				notify(watchNotice{Full: true, Err: err})
 				return

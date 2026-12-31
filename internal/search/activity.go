@@ -135,6 +135,11 @@ func setBatchScope(b *ScanBatch, dirty, direct []string) {
 
 func (e *Engine) batchScope(r *rootIndex, dirty, direct []string) {
 	e.mu.Lock()
+	// Forward resolved changes from an already authorized NTFS journal.
+	// Size discovery never launches a privileged helper of its own.
+	if e.large != nil && r.mode == "ntfs-usn" && (len(dirty)+len(direct) > 0) {
+		e.large.job.notices.enqueue(watchNotice{Paths: dirty, Direct: direct})
+	}
 	if r.batch != nil {
 		setBatchScope(r.batch, dirty, direct)
 		e.showBatchLocked(r.batch)

@@ -6,6 +6,7 @@ import {api} from '../api'
 import {friendlyError} from '../errors'
 import {base,parent,pathKey} from '../format'
 import {vScrollbars} from '../scrollbars'
+import LargeSearchBar from './LargeSearchBar.vue'
 import AppSelect from './AppSelect.vue'
 import FileRows from './FileRows.vue'
 import FileActions from './FileActions.vue'
@@ -28,7 +29,9 @@ interface RootState extends Root {scanning?:ScanProgress|null;volume:string;mode
 interface IndexState {roots:RootState[];stopped?:boolean;controlError?:string;scanHistory?:ScanRecord[];scanTimings?:DirectoryTiming[];generation:string;suggestions:Root[];fastAvailable:boolean;configError?:string;indexError?:string;skipRules:SkipRule[];skipConfiguration:SkipConfiguration;skipConfigError?:string}
 interface Hit {id:string;path:string;name:string;kind:'file'|'directory'|'link';rootID:string;objectID:string;size?:number|null;modified?:number;metadataError?:string}
 interface Page {session:string;generation:string;items:Hit[];cursor:string;total:number;complete:boolean;pending:boolean;partial:boolean;error:string}
-const props=defineProps<{filesVersion?:number;running?:boolean}>()
+const props=defineProps<{filesVersion?:number;running?:boolean;large?:boolean;platform?:string}>()
+const largeBar=ref<InstanceType<typeof LargeSearchBar>>()
+const deleted=new Set<string>()
 const emit=defineEmits<{notice:[message:string,type?:'success'|'error']}>()
 const state=shallowRef<IndexState>(),items=shallowRef<Hit[]>([]),page=shallowRef<Page>()
 const text=ref(''),kind=ref(''),extensions=ref(''),rootID=ref(''),directory=ref(''),hidden=ref(false)
@@ -37,13 +40,13 @@ const directoryPicker=ref<InstanceType<typeof MoveDirectoryPicker>>()
 let pickerFor:'roots'|'skips'='roots'
 const draft=ref<Root[]>([]),selected=ref<Entry[]>([]),error=ref(''),settingsError=ref(''),saving=ref(false),choosing=ref(false),starting=ref(false),fetching=ref(false),composing=ref(false),actionBusy=ref(false)
 const fileActions=ref<InstanceType<typeof FileActions>>()
-const working=ref(false),sortField=ref<SortField>('name'),sortDirection=ref<'asc'|'desc'>('asc')
+const working=ref(false),sortField=ref<SortField>(props.large?'size':'name'),sortDirection=ref<'asc'|'desc'>(props.large?'desc':'asc')
 const expanded=ref<Record<string,boolean>>({}),children=shallowRef<Record<string,Entry[]>>({}),childLoading=ref<Record<string,boolean>>({})
 const directorySizes=ref<Record<string,number>>({}),sizeLoading=ref<Record<string,boolean>>({}),sizeTasks=ref<SizeTask[]>([])
 const blocked=computed(()=>!!props.running||working.value||actionBusy.value||composing.value)
 const sortOptions=[{value:'name',label:'名称'},{value:'size',label:'大小'},{value:'type',label:'类型'},{value:'modified',label:'修改日期'}] as const
 const rootEntries=computed<Entry[]>(()=>items.value.map(hit=>({path:hit.path,name:hit.name,dir:hit.kind==='directory',link:hit.kind==='link',size:hit.size??-1,modified:hit.modified||0})))
-const ordered=computed(()=>sortSearchEntries(rootEntries.value,sortField.value,sortDirection.value,directorySizes.value))
+const ordered=computed(()=>props.large&&sortField.value==='size'&&sortDirection.value==='desc'?rootEntries.value:sortSearchEntries(rootEntries.value,sortField.value,sortDirection.value,directorySizes.value))
 type ResultRow={entry:Entry;depth:number;id:string}
 const rows=computed(()=>{
  const result:ResultRow[]=[],roots=new Set(rootEntries.value.map(entry=>entry.path)),seen=new Set<string>()
@@ -64,7 +67,7 @@ const selectedPaths=computed(()=>selected.value.map(entry=>entry.path))
 const {scroll:selectionScroll,box:selectionBox,start:startSelection,update:updateSelection,cancelDrag:cancelSelection}=useMarqueeSelection(selected,blocked,()=>({entries:rows.value.map(row=>row.entry),rowHeight,top:32}))
 const sizeRequests=new Set<ReturnType<typeof Call.ByName>>()
 let resizeObserver:ResizeObserver|undefined,nextCursor='',loadedCount=0,targetCount=1000
-const hasMore=computed(()=>!!page.value&&(!!nextCursor||!page.value.complete)&&!page.value.error)
+const hasMore=computed(()=>props.large?largeBar.value?.more:!!page.value&&(!!nextCursor||!page.value.complete)&&!page.value.error)
 watch(selectionScroll,element=>{resizeObserver?.disconnect();if(element){resizeObserver=new ResizeObserver(()=>{viewportHeight.value=element.clientHeight});resizeObserver.observe(element)}})
 function changeSort(field:SortField){cancelSelection();sortDirection.value=sortField.value===field&&sortDirection.value==='asc'?'desc':'asc';sortField.value=field}
 function select(entry:Entry,event:MouseEvent){
@@ -75,9 +78,19 @@ function select(entry:Entry,event:MouseEvent){
 }
 function selectAll(invert=false){if(blocked.value)return;const previous=new Set(selectedPaths.value);selected.value=rows.value.map(row=>row.entry).filter(entry=>!entry.link&&(!invert||!previous.has(entry.path)))}
 function selection(path:string){const row=rows.value.find(row=>row.entry.path===path);if(!row)throw Error('搜索结果已更新，请重新选择');return {id:row.id,path}}
-async function validate(paths:string[]){await api('SearchResultPaths',paths.map(selection))}
-function context(event:MouseEvent,entry:Entry){if(blocked.value||entry.link)return;void fileActions.value?.open(event,false,selectedPaths.value.includes(entry.path)?undefined:[entry])}
+async function validate(paths:string[]){
+ const ids=new Map(rows.value.map(row=>[row.entry.path,row.id]))
+ const batch=paths.map(path=>{const id=ids.get(path);if(!id)throw Error('搜索结果已更新，请重新选择');return {id,path}})
+ await api('SearchResultPaths',batch)
+}
+function context(event:MouseEvent,entry:Entry){if(blocked.value||entry.link)return;if(props.large&&!selectedPaths.value.includes(entry.path))selected.value=[entry];void fileActions.value?.open(event,false,selectedPaths.value.includes(entry.path)?undefined:[entry])}
 function removed(paths:string[]){
+ if(props.large){
+  const sources=new Set(paths)
+  const removedHits=items.value.filter(hit=>sources.has(hit.path))
+  for(const hit of removedHits)deleted.add(hit.id)
+  largeBar.value?.remove(removedHits.map(h=>({id:h.id,size:h.size||0})))
+ }
  const keep=(path:string)=>!paths.some(source=>withinPath(source,path))
  items.value=items.value.filter(hit=>keep(hit.path));selected.value=selected.value.filter(entry=>keep(entry.path))
  children.value=Object.fromEntries(Object.entries(children.value).map(([path,entries])=>[path,entries.filter(entry=>keep(entry.path))]))
@@ -122,7 +135,33 @@ function resultScroll(){
  scrollTop.value=el.scrollTop;updateSelection()
  if(!fetching.value&&!selectionBox.value&&el.scrollHeight-el.scrollTop-el.clientHeight<rowHeight*3)loadMore()
 }
-function loadMore(){if(!hasMore.value||fetching.value||loadedCount<targetCount)return;targetCount+=1000;clearTimeout(poll);void fetchPage()}
+function resetLarge(){
+ request++;cancelSelection();items.value=[];selected.value=[];scrollTop.value=0
+ if(selectionScroll.value)selectionScroll.value.scrollTop=0
+}
+function largeResults(hits:Hit[],append:boolean){
+ const scroll=selectionScroll.value,top=scroll?.scrollTop||0
+ const index=Math.floor(top/rowHeight),anchor=top>0?rows.value[index]?.entry.path:undefined
+ const fresh=hits.filter(h=>!deleted.has(h.id))
+ if(!append&&selected.value.length){
+  // Keep selected hits displaced by a larger file while the scan advances.
+  const pinned=new Set(selectedPaths.value)
+  const currentPaths=new Set(fresh.map(h=>h.path))
+  if(hits.length===1000)for(const hit of items.value)if(pinned.has(hit.path)&&!currentPaths.has(hit.path)&&!deleted.has(hit.id))fresh.push(hit)
+  const currentIDs=new Map(fresh.map(h=>[h.path,h.id]))
+  const oldIDs=new Map(items.value.map(h=>[h.path,h.id]))
+  selected.value=selected.value.filter(e=>currentIDs.has(e.path)&&currentIDs.get(e.path)===oldIDs.get(e.path))
+ }
+ if(append){
+  const incoming=new Set(fresh.map(h=>h.path))
+  items.value=[...items.value.filter(h=>!incoming.has(h.path)),...fresh]
+ }else items.value=fresh
+ if(!append&&anchor)nextTick(()=>{
+  const now=rows.value.findIndex(r=>r.entry.path===anchor)
+  if(scroll&&now>=0)scroll.scrollTop=top+(now-index)*rowHeight
+ })
+}
+function loadMore(){if(props.large){largeBar.value?.loadMore();return}if(!hasMore.value||fetching.value||loadedCount<targetCount)return;targetCount+=1000;clearTimeout(poll);void fetchPage()}
 
 const filtersOpen=ref(false),filterButton=ref<HTMLButtonElement>(),filterPanel=ref<HTMLElement>()
 const settingsTabs=['activity','roots','skips'] as const
@@ -250,7 +289,7 @@ const current=computed(()=>selected.value.length===1?selected.value[0]:undefined
 const unready=computed(()=>state.value?.roots.filter(r=>r.status!=='ready')||[])
 const indexed=computed(()=>state.value?.roots.reduce((n,r)=>n+r.count,0)||0)
 const busy=computed(()=>starting.value||fetching.value||!!page.value&&!page.value.complete&&!page.value.error)
-const countText=computed(()=>!text.value.trim()?`${indexed.value.toLocaleString()} 个项目已索引`:starting.value?'正在搜索…':page.value?`${page.value.complete?'共':'已找到至少'} ${page.value.total.toLocaleString()} 项${page.value.partial?' · 覆盖尚不完整':''}`:'等待搜索')
+const countText=computed(()=>props.large?largeBar.value?.status:!text.value.trim()?`${indexed.value.toLocaleString()} 个项目已索引`:starting.value?'正在搜索…':page.value?`${page.value.complete?'共':'已找到至少'} ${page.value.total.toLocaleString()} 项${page.value.partial?' · 覆盖尚不完整':''}`:'等待搜索')
 let disposed=false,request=0,session='',loadingState=false,againState=false
 let debounce:ReturnType<typeof setTimeout>|undefined,poll:ReturnType<typeof setTimeout>|undefined,stateTimer:ReturnType<typeof setInterval>|undefined,off:(()=>void)|undefined
 
@@ -325,7 +364,7 @@ async function act(hit:Hit,action:'open'|'locate'|'copy'){
  if(actionBusy.value||composing.value||!items.value.some(item=>item.id===hit.id))return
  actionBusy.value=true
  try{const path=await api<string>('SearchResultAction',hit.id,action);if(action==='copy'){await Clipboard.SetText(path);emit('notice','路径已复制')}}
- catch(e){emit('notice',friendlyError(e),'error');void loadState()}
+ catch(e){emit('notice',friendlyError(e),'error');if(!props.large)void loadState()}
  finally{actionBusy.value=false}
 }
 async function copyPaths(){try{const paths=selected.value.map(entry=>entry.path);await validate(paths);await Clipboard.SetText(paths.join('\n'));emit('notice','路径已复制')}catch(e){emit('notice',friendlyError(e),'error')}}
@@ -338,15 +377,17 @@ async function saveRoots(){
 async function useSuggestions(){draft.value=(state.value?.suggestions||[]).map(r=>({...r,fast:false}));await saveRoots();if(settingsError.value)error.value=settingsError.value}
 async function rebuild(id:string){try{await api('RebuildSearchIndex',id);await loadState()}catch(e){emit('notice',friendlyError(e),'error')}}
 watch([text,kind,extensions,rootID,directory,hidden],()=>{if(!composing.value)schedule()})
-watch(()=>props.filesVersion,(value,old)=>{if(old!==undefined&&value!==old)void api('RefreshSearchIndex').catch(()=>{})})
+watch(()=>props.filesVersion,(value,old)=>{if(!props.large&&old!==undefined&&value!==old)void api('RefreshSearchIndex').catch(()=>{})})
 watch([()=>state.value?.scanHistory,scansPaused,settingsTab],syncScans)
 watch(settingsTab,tab=>{if(tab!=='activity')followScans.value=true})
-onMounted(()=>{void loadState();off=Events.On('xfile:search-state',()=>void loadState());stateTimer=setInterval(loadState,1000);input.value?.focus()})
-onUnmounted(()=>{disposed=true;resizeObserver?.disconnect();sizeRequests.forEach(job=>{void job.cancel().catch(()=>{})});clearTimeout(debounce);clearTimeout(poll);clearInterval(stateTimer);off?.();if(request)void api('CancelSearch',String(request)).catch(()=>{})})
+onMounted(()=>{if(props.large)return;void loadState();off=Events.On('xfile:search-state',()=>void loadState());stateTimer=setInterval(loadState,1000);input.value?.focus()})
+onUnmounted(()=>{disposed=true;resizeObserver?.disconnect();sizeRequests.forEach(job=>{void job.cancel().catch(()=>{})});clearTimeout(debounce);clearTimeout(poll);clearInterval(stateTimer);off?.();if(request&&!props.large)void api('CancelSearch',String(request)).catch(()=>{})})
 </script>
 
 <template>
- <section class="global-search" aria-label="全局搜索">
+ <section class="global-search" :aria-label="large?'查找大文件':'全局搜索'">
+  <LargeSearchBar v-if="large" ref="largeBar" :busy="blocked" :selecting="!!selectionBox" @reset="resetLarge" @results="largeResults" @restart="deleted.clear()"/>
+  <template v-else>
   <div class="global-search-toolbar">
    <div class="global-search-input"><Search aria-hidden="true"/><input ref="input" v-model="text" type="search" aria-label="全局搜索名称" placeholder="搜索文件或文件夹" autocomplete="off" @compositionstart="compositionStart" @compositionend="compositionEnd" @keydown.down.prevent="focusResults"/><button v-if="text" class="icon-button" aria-label="清空全局搜索" @click="text='';input?.focus()"><Close/></button><button ref="filterButton" class="global-search-filter-toggle" :class="{active:filterCount}" :aria-label="filterCount?`搜索筛选，已启用 ${filterCount} 项条件`:'搜索筛选'" :aria-expanded="filtersOpen" aria-controls="search-filters" @click="toggleFilters"><Filter aria-hidden="true"/><span v-if="filterCount">{{filterCount}}</span></button></div>
   </div>
@@ -359,6 +400,7 @@ onUnmounted(()=>{disposed=true;resizeObserver?.disconnect();sizeRequests.forEach
   </div>
   <div v-if="error" class="global-search-feedback error-text" role="alert"><span>{{error}}</span><button class="text-button" @click="schedule(0)">重新搜索</button></div>
   <div class="global-search-index-status"><button class="text-button global-search-status-button" aria-haspopup="dialog" @click="openSettings"><Loading v-if="building" class="spin" aria-hidden="true"/>{{state?.roots.length?summary:'尚未设置索引范围'}}</button><span>{{indexed.toLocaleString()}} 项</span><button class="text-button" aria-label="索引设置" @click="openSettings"><Setting aria-hidden="true"/>索引设置</button></div>
+  </template>
   <div v-if="items.length" class="search-selection-bar selection-actions" role="group" aria-label="批量选择"><span>已选 {{selected.length}} 项</span><button class="text-button" :disabled="blocked" title="全选已加载结果" @click="selectAll()">全选</button><button class="text-button" :disabled="blocked" title="反选已加载结果" @click="selectAll(true)">反选</button><button class="icon-button" aria-label="取消选择" :disabled="blocked" @click="selected=[]"><Close/></button></div>
   <div v-if="items.length" ref="selectionScroll" v-scrollbars class="global-search-results table-scroll" :class="{'marquee-selecting':selectionBox}" role="region" aria-label="搜索结果" :aria-busy="fetching" tabindex="0" @keydown="resultKeys" @pointerdown="startSelection" @scroll="resultScroll" @lostpointercapture="cancelSelection" @dragstart.prevent>
    <table class="file-table search-file-table" role="grid" aria-label="搜索结果列表" aria-multiselectable="true" :aria-rowcount="rows.length+1" aria-colcount="5"><colgroup><col/><col/><col/><col/><col/></colgroup><thead><tr><th v-for="option in sortOptions" :key="option.value" :aria-sort="sortField===option.value?(sortDirection==='asc'?'ascending':'descending'):'none'"><div class="column-heading"><button class="sort-heading" @click="changeSort(option.value)">{{option.label}}<ArrowUp v-if="sortField===option.value&&sortDirection==='asc'"/><ArrowDown v-else-if="sortField===option.value"/></button></div></th><th>所在目录</th></tr></thead><tbody>
@@ -370,18 +412,19 @@ onUnmounted(()=>{disposed=true;resizeObserver?.disconnect();sizeRequests.forEach
   </div>
   <div v-else class="global-search-empty" role="status">
    <Search aria-hidden="true"/>
-   <template v-if="state&&!state.roots.length"><h2>先选择索引范围</h2><div class="global-search-empty-actions"><button v-if="state.suggestions.length" class="button primary" :disabled="saving" @click="useSuggestions">{{state.fastAvailable?'索引本地磁盘':'索引个人目录'}}</button><button class="button" @click="openSettings">选择其他范围</button></div></template>
+   <template v-if="large"><h2>{{largeBar?.message?'当前可用范围暂无匹配':largeBar?.scanning?'正在扫描…':'没有匹配的文件'}}</h2></template>
+   <template v-else-if="state&&!state.roots.length"><h2>先选择索引范围</h2><div class="global-search-empty-actions"><button v-if="state.suggestions.length" class="button primary" :disabled="saving" @click="useSuggestions">{{state.fastAvailable?'索引本地磁盘':'索引个人目录'}}</button><button class="button" @click="openSettings">选择其他范围</button></div></template>
    <template v-else-if="!text.trim()"><h2>按名称查找文件和文件夹</h2></template>
    <template v-else-if="busy"><h2>正在搜索…</h2></template>
    <template v-else><h2>{{page?.partial?'当前可用范围暂无匹配':'没有匹配的项目'}}</h2></template>
   </div>
   <footer class="global-search-footer">
    <div class="global-search-actions"><button class="button" :disabled="!current||current.link||blocked" @click="current&&openEntry(current)"><Document aria-hidden="true"/>{{current?.dir?'进入目录':'打开'}}</button><button class="button" :disabled="!current||current.link||blocked" @click="current&&locate(current)"><FolderOpened aria-hidden="true"/>在主窗口定位</button><button class="button" :disabled="!selected.length||blocked" @click="copyPaths"><CopyDocument aria-hidden="true"/>复制路径</button><span class="global-search-count" role="status" aria-live="polite">{{countText}}</span></div>
-   <div class="search-loaded-status" role="status">已加载 {{items.length.toLocaleString()}} 项<span v-if="fetching"> · 正在加载…</span><span v-else-if="error"> · 加载已中断</span><span v-else-if="hasMore"> · 向下滚动加载更多</span><span v-else-if="items.length"> · 已全部加载</span></div>
+   <div class="search-loaded-status" role="status">已加载 {{items.length.toLocaleString()}} 项<span v-if="fetching||largeBar?.loading"> · 正在加载…</span><span v-else-if="error"> · 加载已中断</span><span v-else-if="hasMore"> · 向下滚动加载更多</span><span v-else-if="items.length&&!largeBar?.scanning"> · 已全部加载</span></div>
    <TaskCenter v-if="sizeTasks.length" :size-tasks="sizeTasks" :operation="null" :running="!!running||working" :session="request" @retry="calculateSize"/>
   </footer>
-  <FileActions ref="fileActions" :selected="selected" directory="" :running="blocked" active search :pane-id="request" :validate="validate" @busy="working=$event" @removed="removed" @changed="api('RefreshSearchIndex').catch(()=>{})" @notice="emit('notice',$event)" @error="emit('notice',$event,'error')" @navigate="path=>{const entry=rows.find(row=>row.entry.path===path)?.entry;if(entry)openEntry(entry)}" @locate="entry=>locate(entry)" @copy-path="copyPaths"/>
-  <dialog ref="settings" v-scrollbars class="global-search-settings" aria-labelledby="search-settings-title" @cancel="saving&&$event.preventDefault()">
+  <FileActions ref="fileActions" :selected="selected" directory="" :running="blocked" active search :large="large" :platform="large?platform:undefined" :pane-id="request" :validate="validate" @busy="working=$event" @removed="removed" @changed="!large&&api('RefreshSearchIndex').catch(()=>{})" @notice="emit('notice',$event)" @error="emit('notice',$event,'error')" @navigate="path=>{const entry=rows.find(row=>row.entry.path===path)?.entry;if(entry)openEntry(entry)}" @locate="entry=>locate(entry)" @copy-path="copyPaths"/>
+  <dialog v-if="!large" ref="settings" v-scrollbars class="global-search-settings" aria-labelledby="search-settings-title" @cancel="saving&&$event.preventDefault()">
    <div class="info-heading"><h2 id="search-settings-title">索引设置</h2><button class="icon-button" aria-label="关闭索引设置" :disabled="saving" @click="settings?.close()"><Close/></button></div>
    <div class="search-settings-tabs" role="tablist" aria-label="索引设置分类" @keydown="settingsTabKeys">
     <button id="search-activity-tab" role="tab" :aria-selected="settingsTab==='activity'" :tabindex="settingsTab==='activity'?0:-1" :disabled="saving||!!skipBusy.length" aria-controls="search-activity-panel" @click="settingsTab='activity'">正在索引</button>
@@ -428,7 +471,7 @@ onUnmounted(()=>{disposed=true;resizeObserver?.disconnect();sizeRequests.forEach
    <div v-if="settingsTab==='activity'" class="dialog-actions"><button class="button" @click="settings?.close()">关闭</button></div>
    <div v-else class="dialog-actions"><button class="button" :disabled="saving" @click="settings?.close()">取消</button><button class="button primary" :disabled="saving||choosing" @click="settingsTab==='roots'?saveRoots():saveSkips()">{{saving?'保存中…':settingsTab==='roots'?'保存范围':'保存跳过'}}</button></div>
   </dialog>
-  <MoveDirectoryPicker ref="directoryPicker" purpose="select" @select="directorySelected"/>
+  <MoveDirectoryPicker v-if="!large" ref="directoryPicker" purpose="select" @select="directorySelected"/>
  </section>
 </template>
 

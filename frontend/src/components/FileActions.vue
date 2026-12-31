@@ -11,7 +11,7 @@ import RenameDialog from './RenameDialog.vue'
 import TextEditor from './TextEditor.vue'
 import type { Entry,OperationResult,GroupEntriesResult,TextFile } from '../types'
 
-const props=defineProps<{selected:Entry[];directory:string;running:boolean;active:boolean;loading?:boolean;paneId?:number;search?:boolean;platform?:string;validate?:(paths:string[])=>Promise<void>}>()
+const props=defineProps<{selected:Entry[];directory:string;running:boolean;active:boolean;loading?:boolean;paneId?:number;search?:boolean;large?:boolean;platform?:string;validate?:(paths:string[])=>Promise<void>}>()
 const emit=defineEmits<{busy:[value:boolean];refresh:[];changed:[];grouping:[paths:string[]];grouped:[directory:string,folder:string,successful?:string[]];notice:[message:string];error:[message:string];newFolder:[];info:[];copyPath:[path:string];navigate:[path:string];removed:[paths:string[]];locate:[entry:Entry]}>()
 const clipboard=ref<string[]>([]),menu=ref<HTMLDivElement>(),shown=ref(false),position=ref({left:'0px',top:'0px'})
 const dialog=ref<HTMLDialogElement>(),pending=ref<{kind:'move'|'delete';paths:string[];target:string}|null>(null),working=ref(false)
@@ -122,13 +122,13 @@ async function openContainingDirectory(){
  const entry=actionEntries.value.length===1?actionEntries.value[0]:undefined
  close(true)
  if(!entry||entry.link)return
- try{await api('OpenContainingDirectory',entry.path)}catch(error){emit('error','无法打开文件所在目录：'+friendlyError(error))}
+ try{if(props.large)await props.validate?.([entry.path]);await api('OpenContainingDirectory',entry.path)}catch(error){emit('error','无法打开文件所在目录：'+friendlyError(error))}
 }
 async function revealInFinder(){
  const entry=actionEntries.value.length===1?actionEntries.value[0]:undefined
  close(true)
  if(!entry||entry.link)return
- try{await api('RevealInFileManager',entry.path)}catch(error){emit('error','无法在访达中查看：'+friendlyError(error))}
+ try{if(props.large)await props.validate?.([entry.path]);await api('RevealInFileManager',entry.path)}catch(error){emit('error',(isMac.value?'无法在访达中查看：':'无法在资源管理器中查看：')+friendlyError(error))}
 }
 function rename(){const entries=actionEntries.value;close(true);if(entries.length&&!props.running)renameDialog.value?.open(entries)}
 function newText(){
@@ -239,9 +239,10 @@ async function paste(){
    <template v-else>
    <template v-if="actionEntries.length">
     <button v-if="actionEntries.length===1&&actionEntries[0]!.dir&&!actionEntries[0]!.link" role="menuitem" @click="openSelected">进入</button>
+    <button v-if="singleFile&&large" role="menuitem" @click="close(true);emit('navigate',actionEntries[0]!.path)">打开</button>
     <button v-if="singleFile&&!search" ref="openWithButton" role="menuitem" aria-haspopup="menu" :aria-expanded="openWithShown" aria-controls="file-open-with" :disabled="loading||opening" @pointerenter="showOpenWith()" @click="showOpenWith(true)">打开<ArrowRight class="context-submenu-arrow"/></button>
     <button v-if="(isWindows||isMac)&&actionEntries.length===1" role="menuitem" @click="openContainingDirectory">[系统]打开文件所在目录</button>
-    <button v-if="isMac&&actionEntries.length===1" role="menuitem" @click="revealInFinder">在访达中查看</button>
+    <button v-if="(isMac||large&&isWindows)&&actionEntries.length===1" role="menuitem" @click="revealInFinder">{{isMac?'在访达中查看':'在资源管理器中查看'}}</button>
     <button v-if="!search" role="menuitem" @click="close(true);emit('info')">显示简介</button>
     <button v-if="search&&actionEntries.length===1" role="menuitem" @click="close(true);emit('locate',actionEntries[0]!)">在文件浏览窗口定位</button>
     <button role="menuitem" @click="close(true);emit('copyPath',actionEntries.map(entry=>entry.path).join('\n'))">复制路径</button>
